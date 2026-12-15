@@ -138,3 +138,77 @@ Marker zielMarker(LatLng punkt, {required Color farbe, required Widget kind}) =>
         child: kind,
       ),
     );
+
+/// Kippt die Karte perspektivisch nach hinten (Fahrsicht wie im Navi).
+/// Die Kartenmitte (= eigene Position) liegt dann im unteren Teil des Bildschirms,
+/// nach oben sieht man weiter voraus. Darüber ein Himmel als Horizont.
+class Kippen extends StatelessWidget {
+  const Kippen({super.key, required this.aktiv, required this.child, this.hoehe = .68, this.winkel = .9});
+  final bool aktiv;
+  final Widget child;
+
+  /// Wo die Kartenmitte auf dem Bildschirm liegt (0 oben, 1 unten).
+  final double hoehe;
+
+  /// Neigung in Bogenmaß.
+  final double winkel;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final w = c.maxWidth, h = c.maxHeight;
+      // Gekippt braucht die Karte mehr Fläche, damit bis zum Horizont Kacheln da sind.
+      final kw = aktiv ? w * 2.4 : w, kh = aktiv ? h * 3.0 : h;
+      final mitteY = aktiv ? h * hoehe : h / 2;
+      final karte = Positioned(
+        left: (w - kw) / 2,
+        top: mitteY - kh / 2,
+        width: kw,
+        height: kh,
+        child: child,
+      );
+      if (!aktiv) return Stack(children: [karte]);
+      return Stack(clipBehavior: Clip.hardEdge, children: [
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF7FA8D8), Color(0xFFDCE7F2)],
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: Transform(
+            alignment: Alignment(0, hoehe * 2 - 1),
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0011)
+              ..rotateX(-winkel),
+            child: Stack(clipBehavior: Clip.none, children: [karte]),
+          ),
+        ),
+        // Dunst am Horizont, damit der Kartenrand weich ausläuft
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: h * .32,
+          child: const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF9DB9DE), Color(0xFF9DB9DE), Color(0x009DB9DE)],
+                  stops: [0, .45, 1],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+    });
+  }
+}

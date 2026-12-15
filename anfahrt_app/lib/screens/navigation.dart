@@ -61,6 +61,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
   KartenArt art = KartenArt.strasse;
   bool ankunftGesagt = false;
 
+  /// Gekippte Fahrsicht beim Autofahren; die Wahl bleibt für die nächste Fahrt.
+  static bool dreiD = true;
+  bool get gekippt => dreiD && phase == Phase.auto;
+
   @override
   void initState() {
     super.initState();
@@ -319,7 +323,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   void _kamera() {
     if (!folgen || !kartBereit || pos == null) return;
     if (phase == Phase.auto) {
-      final zoom = tempo > 20 ? 15.5 : tempo > 10 ? 16.5 : 17.5;
+      final zoom = (tempo > 20 ? 15.5 : tempo > 10 ? 16.5 : 17.5) + (gekippt ? .5 : 0);
       map.moveAndRotate(pos!, zoom, tempo > 1.5 ? -richtung : map.camera.rotation);
     } else {
       map.moveAndRotate(pos!, 19, 0);
@@ -336,7 +340,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
     return Scaffold(
       body: ListenableBuilder(listenable: strassenServer, builder: (context, _) => Stack(children: [
-        FlutterMap(
+        Kippen(aktiv: gekippt, child: FlutterMap(
           mapController: map,
           options: MapOptions(
             initialCenter: k.fahrZiel ?? const LatLng(51.16, 10.45),
@@ -405,7 +409,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 ),
             ]),
           ],
-        ),
+        )),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(10),
@@ -542,6 +546,17 @@ class _NavigationScreenState extends State<NavigationScreen> {
         }),
         icon: Icon(art == KartenArt.satellit ? Icons.map : Icons.satellite_alt),
       ),
+      if (phase == Phase.auto) ...[
+        const SizedBox(width: 6),
+        IconButton.filledTonal(
+          tooltip: dreiD ? 'Ansicht von oben' : '3D-Fahrsicht',
+          onPressed: () {
+            setState(() => dreiD = !dreiD);
+            _kamera();
+          },
+          icon: Text(dreiD ? '2D' : '3D', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        ),
+      ],
       if (widget.inTour) ...[
         const SizedBox(width: 6),
         IconButton.filledTonal(tooltip: 'Patient überspringen', onPressed: _ueberspringen, icon: const Icon(Icons.skip_next)),

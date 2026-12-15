@@ -48,11 +48,11 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
   Future<void> _speichern() async {
     final kz = c['kz']!.text.trim(), name = c['name']!.text.trim();
     if (kz.isEmpty && name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bitte mindestens ein Kürzel eintragen.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bitte den Nachnamen oder ein Kürzel eintragen.')));
       return;
     }
     d
-      ..kz = kz.isEmpty ? name.substring(0, name.length.clamp(0, 4)) : kz
+      ..kz = kz.isEmpty ? name.substring(0, name.length.clamp(0, 3)).toUpperCase() : kz
       ..name = name
       ..adr = c['adr']!.text.trim()
       ..parkNote = c['parkNote']!.text.trim()
@@ -240,14 +240,30 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
           actions: [TextButton(onPressed: _speichern, child: const Text('Speichern', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)))],
         ),
         body: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 40 + MediaQuery.paddingOf(context).bottom), children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'Frau', label: Text('Frau'), icon: Icon(Icons.woman)),
+                ButtonSegment(value: 'Herr', label: Text('Herr'), icon: Icon(Icons.man)),
+              ],
+              selected: {if (d.anrede.isNotEmpty) d.anrede},
+              emptySelectionAllowed: true,
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() {
+                d.anrede = s.firstOrNull ?? '';
+                geaendert = true;
+              }),
+            ),
+          ),
           Row(children: [
-            Expanded(child: feld('kz', 'Kürzel', hint: 'z. B. M-14')),
+            Expanded(flex: 3, child: feld('name', 'Nachname', hint: 'z. B. Müller')),
             const SizedBox(width: 10),
-            Expanded(child: feld('name', 'Anrede', hint: 'z. B. Frau M.')),
+            Expanded(flex: 2, child: feld('kz', 'Kürzel', hint: 'optional')),
           ]),
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('Keine vollen Namen und keine Diagnosen. Für die Anfahrt reicht das.', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+            child: Text('Bitte keine Diagnosen eintragen. Alles bleibt nur auf diesem Handy, geschützt mit deiner PIN.', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           ),
           feld('adr', 'Adresse', hint: 'Straße, Hausnummer, Ort', typ: TextInputType.streetAddress),
           SwitchListTile(

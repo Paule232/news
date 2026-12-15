@@ -36,6 +36,7 @@ class Klient {
   Klient({
     required this.id,
     this.kz = '',
+    this.anrede = '',
     this.name = '',
     this.adr = '',
     this.neu = true,
@@ -57,7 +58,7 @@ class Klient {
         geaendert = geaendert ?? DateTime.now();
 
   final String id;
-  String kz, name, adr;
+  String kz, anrede, name, adr; // name = Nachname
   bool neu;
   LatLng? park, ein;
   String parkNote, weg, klingel, etage, aufzug, schl, code, hin;
@@ -76,7 +77,8 @@ class Klient {
     return m;
   }
 
-  String get titel => name.isNotEmpty ? name : kz;
+  /// „Frau Müller“, sonst das Kürzel.
+  String get titel => name.isNotEmpty ? '$anrede $name'.trim() : kz;
 
   /// Ziel für die Autofahrt: Parkplatz, sonst Eingang.
   LatLng? get fahrZiel => park ?? ein;
@@ -100,6 +102,7 @@ class Klient {
   Map<String, dynamic> toJson() => {
         'id': id,
         'kz': kz,
+        'anrede': anrede,
         'name': name,
         'adr': adr,
         'neu': neu,
@@ -118,10 +121,19 @@ class Klient {
         'geaendert': geaendert.toIso8601String(),
       };
 
+  /// Ältere Einträge hatten Anrede und Name in einem Feld („Frau M.“).
+  static (String, String) _anredeTrennen(Map<String, dynamic> j) {
+    final name = ((j['name'] ?? '') as String).trim();
+    if (j['anrede'] != null) return (j['anrede'] as String, name);
+    final m = RegExp(r'^(Frau|Herr)\b\s*(.*)$').firstMatch(name);
+    return m == null ? ('', name) : (m.group(1)!, m.group(2)!);
+  }
+
   factory Klient.fromJson(Map<String, dynamic> j) => Klient(
         id: j['id'] as String,
         kz: (j['kz'] ?? '') as String,
-        name: (j['name'] ?? '') as String,
+        anrede: _anredeTrennen(j).$1,
+        name: _anredeTrennen(j).$2,
         adr: (j['adr'] ?? '') as String,
         neu: (j['neu'] ?? false) as bool,
         park: _l(j['park']),

@@ -37,7 +37,10 @@ class _ListeScreenState extends State<ListeScreen> {
           body: CustomScrollView(slivers: [
             const _Kopf(),
             if (store.klienten.isEmpty)
-              const SliverToBoxAdapter(child: _Leer())
+              SliverPadding(
+                padding: EdgeInsets.only(bottom: 88 + MediaQuery.paddingOf(context).bottom),
+                sliver: const SliverToBoxAdapter(child: _Leer()),
+              )
             else
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
@@ -243,7 +246,7 @@ class _Leer extends StatelessWidget {
       schritt('◉', blau, 'Fotos machen', 'Haus, Weg, Tür, Klingel'),
       schritt('→', orange, 'Hinfahren', 'Navigation zum Parkplatz, dann zu Fuß bis zur Tür'),
       const SizedBox(height: 8),
-      Text('Alle Daten bleiben nur auf diesem Handy. Bitte nur Kürzel statt voller Namen eintragen.',
+      Text('Alle Daten bleiben nur auf diesem Handy, geschützt mit deiner PIN.',
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
     ]));
   }
