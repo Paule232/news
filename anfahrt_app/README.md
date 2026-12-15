@@ -1,0 +1,44 @@
+# Anfahrtskarte
+
+Android-App für die ambulante Pflege: Für jeden Klienten werden Parkplatz, Eingang, Fotos und Hinweise festgehalten. Die App navigiert mit Sprachansagen zum Parkplatz und führt danach zu Fuß bis zur richtigen Tür.
+
+Alle Daten (Klienten, Fotos) bleiben nur im privaten Speicher der App auf dem Handy. Es gibt keinen Server und kein Konto.
+
+## Funktionen
+
+- Klientenliste mit Suche und den Filtern „Neu“ und „Unvollständig“
+- Parkplatz und Eingang per GPS („Hier stehe ich“) oder auf der Karte setzen. Auf der Karte kann man nach einer Adresse suchen oder Koordinaten bzw. einen Google-Maps-Link einfügen.
+- Fotos mit der Kamera oder aus der Galerie, jeweils mit Art (Hausansicht, Weg, Eingang, Klingel …)
+- Klingel, Etage, Aufzug, Schlüssel, Code der Schlüsselbox (wird verdeckt angezeigt), Hinweise
+- Eigene Navigation:
+  - Autofahrt zum Parkplatz mit Abbiegehinweisen, deutschen Sprachansagen, Ankunftszeit und Neuberechnung, wenn man abweicht
+  - Am Parkplatz Wechsel auf Fußweg zum Eingang, mit Fotos von Weg und Tür
+  - Am Eingang: Klingel, Etage, Schlüssel und Code auf einen Blick
+  - Läuft weiter, wenn der Bildschirm aus ist (Benachrichtigung „Navigation läuft“)
+- Alternativ: mit Google Maps fahren
+
+## Dienste
+
+| Zweck | Dienst |
+|---|---|
+| Karte | OpenStreetMap-Kacheln (tile.openstreetmap.org) |
+| Route Auto und zu Fuß | OSRM-Server der FOSSGIS (routing.openstreetmap.de) |
+| Adresssuche | Nominatim (nominatim.openstreetmap.org) |
+
+Diese Dienste sind kostenlos und für geringe, private Nutzung gedacht. Für eine App mit vielen Nutzern braucht man eigene Server oder einen bezahlten Anbieter.
+
+## Bauen
+
+```bash
+flutter pub get
+flutter test
+flutter build apk --release --split-per-abi
+```
+
+Die APK für aktuelle Handys liegt danach unter `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
+
+## Bekannte Grenzen
+
+- Keine Stauinfos, keine Spurempfehlungen
+- Ohne Internet gibt es keine Karte und keine Route
+- Signiert mit einem Test-Schlüssel, nur zum direkten Installieren gedacht, nicht für den Play Store

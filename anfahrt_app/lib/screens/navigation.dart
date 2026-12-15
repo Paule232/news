@@ -1,0 +1,552 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../geo.dart';
+import '../main.dart';
+import '../model.dart';
+import '../standort.dart';
+import 'detail.dart';
+import 'karte.dart';
+
+enum Phase { start, auto, fuss, da }
+
+/// Navigation in zwei Teilen: mit dem Auto zum Parkplatz, dann zu Fuß zum Eingang.
+class NavigationScreen extends StatefulWidget {
+  const NavigationScreen({super.key, required this.klient});
+  final Klient klient;
+  @override
+  State<NavigationScreen> createState() => _NavigationScreenState();
+}
+
+class _NavigationScreenState extends State<NavigationScreen> {
+  Klient get k => widget.klient;
+  final map = MapController();
+  final tts = FlutterTts();
+  StreamSubscription<Position>? _sub;
+
+  Phase phase = Phase.start;
+  LatLng? ziel; // Ziel der aktuellen Phase
+  bool zielIstParkplatz = false;
+  Fahrweg? route;
+  int idx = 0;
+  double entlang = 0;
+  int abseits = 0;
+  DateTime letzteNeuberechnung = DateTime(2000);
+  bool berechnet = false;
+  final Map<int, Set<int>> angesagt = {};
+
+  LatLng? pos;
+  double richtung = 0, tempo = 0, genau = 999;
+  bool folgen = true;
+  bool stumm = false;
+  bool kartBereit = false;
+  String? fehler;
+  bool codeSichtbar = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WakelockPlus.enable();
+    tts.setLanguage('de-DE');
+    _starten();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    tts.stop();
+    WakelockPlus.disable();
+    super.dispose();
+  }
+
+  // ------------------------------------------------------------------ Ablauf
+
+  Future<void> _starten() async {
+    final f = await standortErlauben();
+    if (f != null) {
+      setState(() => fehler = f);
+      return;
+    }
+    // Ziel der Autofahrt bestimmen
+    if (k.park != null) {
+      ziel = k.park;
+      zielIstParkplatz = true;
+    } else if (k.ein != null) {
+      ziel = k.ein;
+    } else {
+      try {
+        final t = await adresseSuchen(k.adr);
+        if (t.isEmpty) throw Exception();
+        ziel = t.first.punkt;
+      } catch (_) {
+        setState(() => fehler = 'Die Adresse wurde nicht gefunden. Bitte Parkplatz oder Eingang setzen.');
+        return;
+      }
+    }
+    _sub = Geolocator.getPositionStream(
+      locationSettings: AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 2,
+        intervalDuration: const Duration(seconds: 1),
+        foregroundNotificationConfig: ForegroundNotificationConfig(
+          notificationTitle: 'Navigation läuft',
+          notificationText: 'Anfahrt zu ${k.titel}',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      ),
+    ).listen(_neuePosition, onError: (_) => setState(() => fehler = 'Kein GPS-Signal.'));
+  }
+
+  Future<void> _sag(String text) async {
+    if (stumm) return;
+    await tts.stop();
+    await tts.speak(text);
+  }
+
+  Future<void> _routeBerechnen(Modus m) async {
+    final von = pos!;
+    letzteNeuberechnung = DateTime.now();
+    try {
+      final r = await routeHolen(von, ziel!, m);
+      if (!mounted) return;
+      setState(() {
+        route = r;
+        idx = 0;
+        entlang = 0;
+        abseits = 0;
+        angesagt.clear();
+        fehler = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => fehler = m == Modus.auto ? 'Route konnte nicht berechnet werden. Ist Internet an?' : null);
+    }
+  }
+
+  void _neuePosition(Position p) {
+    final neu = LatLng(p.latitude, p.longitude);
+    setState(() {
+      pos = neu;
+      tempo = p.speed;
+      genau = p.accuracy;
+      if (p.speed > 1.5 && p.heading >= 0) richtung = p.heading;
+    });
+
+    if (phase == Phase.start) {
+      // Schon in der Nähe des Parkplatzes? Dann direkt zu Fuß weiter.
+      if (zielIstParkplatz && k.ein != null && meter(neu, ziel!) < 80) {
+        _zuFuss(ansage: false);
+      } else {
+        phase = Phase.auto;
+        _sag('Die Route zu ${zielIstParkplatz ? 'dem Parkplatz' : k.ein != null ? 'dem Eingang' : 'der Adresse'} wird berechnet.');
+        _routeBerechnen(Modus.auto);
+      }
+      _kamera();
+      return;
+    }
+    if (phase == Phase.da) return;
+
+    final rest = meter(neu, ziel!);
+    // Angekommen?
+    if ((phase == Phase.auto && rest < 35) || (phase == Phase.fuss && rest < 12)) {
+      _angekommen();
+      return;
+    }
+
+    final r = route;
+    if (r != null) {
+      final a = aufRoute(r, neu, idx);
+      idx = a.index;
+      entlang = a.entlang;
+      // Von der Route abgekommen? Nach drei Messungen neu berechnen.
+      final grenze = phase == Phase.auto ? 45 : 30;
+      if (a.abstand > grenze && p.accuracy < 40) {
+        abseits++;
+      } else {
+        abseits = 0;
+      }
+      if (abseits >= 3 && DateTime.now().difference(letzteNeuberechnung).inSeconds > 12) {
+        _sag('Route wird neu berechnet.');
+        _routeBerechnen(phase == Phase.auto ? Modus.auto : Modus.fuss);
+      } else {
+        _ansagen(r);
+      }
+    }
+    _kamera();
+  }
+
+  /// Nächstes Manöver nach der aktuellen Position.
+  ({Schritt schritt, int nr, double abstand})? _naechster(Fahrweg r) {
+    for (var i = 1; i < r.schritte.length; i++) {
+      final s = r.schritte[i];
+      if (s.index > idx || (s.istZiel)) {
+        return (schritt: s, nr: i, abstand: math.max(0, r.kum[s.index] - entlang));
+      }
+    }
+    return null;
+  }
+
+  void _ansagen(Fahrweg r) {
+    final n = _naechster(r);
+    if (n == null) return;
+    final stufen = r.modus == Modus.auto ? [500, 150, 25] : [40, 10];
+    final schon = angesagt.putIfAbsent(n.nr, () => {});
+    for (var i = 0; i < stufen.length; i++) {
+      final st = stufen[i];
+      final naechsteStufe = i + 1 < stufen.length ? stufen[i + 1] : -1;
+      if (n.abstand <= st && n.abstand > naechsteStufe && !schon.contains(st)) {
+        schon.addAll(stufen.where((x) => x >= st)); // größere Stufen nicht nachholen
+        final s = n.schritt;
+        if (s.istZiel) {
+          // Ankunft sagt _angekommen() an
+          if (i < stufen.length - 1) _sag('${streckeGesprochen(n.abstand)} ${zielIstParkplatz && phase == Phase.auto ? 'erreichst du den Parkplatz' : 'erreichst du das Ziel'}.');
+          return;
+        }
+        final str = s.strasse.isNotEmpty && r.modus == Modus.auto ? ', ${s.strasse}' : '';
+        final t = s.text(r.modus);
+        _sag(i == stufen.length - 1 ? 'Jetzt ${t[0].toLowerCase()}${t.substring(1)}$str.' : '${streckeGesprochen(n.abstand)} ${t[0].toLowerCase()}${t.substring(1)}$str.');
+        return;
+      }
+    }
+  }
+
+  void _angekommen() {
+    if (phase == Phase.auto && zielIstParkplatz && k.ein != null) {
+      _zuFuss(ansage: true);
+    } else {
+      final amEingang = k.ein != null && ziel == k.ein;
+      setState(() {
+        phase = Phase.da;
+        route = null;
+      });
+      final teile = <String>[
+        amEingang ? 'Du bist am Eingang.' : 'Du bist angekommen.',
+        if (k.klingel.isNotEmpty) 'Klingel: ${k.klingel}.',
+        if (k.etage.isNotEmpty) 'Etage: ${k.etage}.',
+      ];
+      _sag(teile.join(' '));
+      _kamera();
+    }
+  }
+
+  void _zuFuss({required bool ansage}) {
+    setState(() {
+      phase = Phase.fuss;
+      ziel = k.ein;
+      route = null;
+      folgen = true;
+    });
+    if (ansage) {
+      _sag('Parkplatz erreicht. Jetzt zu Fuß zum Eingang, etwa ${strecke(meter(pos!, k.ein!)).replaceAll(' m', ' Meter')}. ${k.weg}');
+    }
+    // Fußweg berechnen; bei sehr kurzen Wegen reicht die Luftlinie.
+    if (meter(pos!, k.ein!) > 60) {
+      _routeBerechnen(Modus.fuss).then((_) {
+        final r = route;
+        if (r != null && pos != null && r.laenge > 3 * meter(pos!, k.ein!) + 50) {
+          // Umweg über die Straße? Lieber Luftlinie und Wegbeschreibung zeigen.
+          setState(() => route = null);
+        }
+      });
+    }
+    _kamera();
+  }
+
+  void _kamera() {
+    if (!folgen || !kartBereit || pos == null) return;
+    if (phase == Phase.auto) {
+      final zoom = tempo > 20 ? 15.5 : tempo > 10 ? 16.5 : 17.5;
+      map.moveAndRotate(pos!, zoom, tempo > 1.5 ? -richtung : map.camera.rotation);
+    } else {
+      map.moveAndRotate(pos!, 19, 0);
+    }
+  }
+
+  // ------------------------------------------------------------------ Anzeige
+
+  @override
+  Widget build(BuildContext context) {
+    final r = route;
+    final restLinie = r == null ? <LatLng>[] : [if (pos != null) pos!, ...r.punkte.sublist(math.min(idx + 1, r.punkte.length))];
+    final drehung = kartBereit ? map.camera.rotation : 0.0;
+
+    return Scaffold(
+      body: Stack(children: [
+        FlutterMap(
+          mapController: map,
+          options: MapOptions(
+            initialCenter: k.fahrZiel ?? const LatLng(51.16, 10.45),
+            initialZoom: k.fahrZiel != null ? 16 : 6,
+            maxZoom: 20,
+            onMapReady: () {
+              kartBereit = true;
+              _kamera();
+            },
+            onPositionChanged: (cam, geste) {
+              if (geste && folgen) setState(() => folgen = false);
+            },
+          ),
+          children: [
+            osmKacheln,
+            if (k.park != null && k.ein != null)
+              PolylineLayer(polylines: [
+                Polyline(points: [k.park!, k.ein!], strokeWidth: 4, color: orange, pattern: const StrokePattern.dotted()),
+              ]),
+            if (restLinie.length > 1)
+              PolylineLayer(polylines: [
+                Polyline(
+                  points: restLinie,
+                  strokeWidth: phase == Phase.fuss ? 5 : 8,
+                  color: phase == Phase.fuss ? orange : blau,
+                  borderStrokeWidth: 2,
+                  borderColor: Colors.white,
+                  pattern: phase == Phase.fuss ? const StrokePattern.dotted() : const StrokePattern.solid(),
+                ),
+              ]),
+            if (phase == Phase.fuss && r == null && pos != null && k.ein != null)
+              PolylineLayer(polylines: [
+                Polyline(points: [pos!, k.ein!], strokeWidth: 4, color: orange, pattern: StrokePattern.dashed(segments: const [10, 8])),
+              ]),
+            MarkerLayer(markers: [
+              if (k.park != null)
+                zielMarker(k.park!, farbe: blau, kind: const Text('P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))),
+              if (k.ein != null) zielMarker(k.ein!, farbe: orange, kind: const Icon(Icons.door_front_door, color: Colors.white, size: 22)),
+              if (k.park == null && k.ein == null && ziel != null) zielMarker(ziel!, farbe: blau, kind: const Icon(Icons.flag, color: Colors.white, size: 22)),
+              if (pos != null)
+                Marker(
+                  point: pos!,
+                  width: 46,
+                  height: 46,
+                  child: Transform.rotate(
+                    angle: (richtung + drehung) * math.pi / 180,
+                    child: Container(
+                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: [BoxShadow(blurRadius: 6, color: Colors.black38)]),
+                      child: const Icon(Icons.navigation, color: blau, size: 34),
+                    ),
+                  ),
+                ),
+            ]),
+            osmHinweis,
+          ],
+        ),
+        SafeArea(child: Padding(padding: const EdgeInsets.all(10), child: _oben())),
+        Align(alignment: Alignment.bottomCenter, child: _unten()),
+        if (!folgen && pos != null)
+          Positioned(
+            right: 12,
+            bottom: phase == Phase.auto ? 130 : 330,
+            child: FloatingActionButton.extended(
+              heroTag: 'zentrieren',
+              onPressed: () {
+                setState(() => folgen = true);
+                _kamera();
+              },
+              icon: const Icon(Icons.my_location),
+              label: const Text('Zentrieren'),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  Widget _karte({required Widget child, Color? farbe}) => Material(
+        elevation: 4,
+        color: farbe ?? const Color(0xFF16202C),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: child),
+      );
+
+  Widget _oben() {
+    const weiss = TextStyle(color: Colors.white);
+    if (fehler != null) {
+      return _karte(
+        farbe: const Color(0xFF8A2A12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(fehler!, style: weiss.copyWith(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            if (pos != null && ziel != null)
+              FilledButton.tonal(onPressed: () => _routeBerechnen(phase == Phase.fuss ? Modus.fuss : Modus.auto), child: const Text('Nochmal versuchen')),
+            FilledButton.tonal(
+              onPressed: () => extern(context, k.fahrZiel != null ? gmFahren(k.fahrZiel!) : gmAdresse(k.adr)),
+              child: const Text('Google Maps'),
+            ),
+          ]),
+        ]),
+      );
+    }
+    if (phase == Phase.start || (phase == Phase.auto && route == null)) {
+      return _karte(
+        child: Row(children: [
+          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
+          const SizedBox(width: 14),
+          Expanded(child: Text(pos == null ? 'Warte auf GPS …' : 'Route wird berechnet …', style: weiss.copyWith(fontSize: 18, fontWeight: FontWeight.w700))),
+        ]),
+      );
+    }
+    if (phase == Phase.fuss) {
+      final rest = pos != null ? meter(pos!, k.ein!) : 0.0;
+      return _karte(
+        farbe: const Color(0xFF9E3F0C),
+        child: Row(children: [
+          const Icon(Icons.directions_walk, color: Colors.white, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Noch ${strecke(rest)} zum Eingang', style: weiss.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
+              if (k.weg.isNotEmpty) Text(k.weg, style: weiss.copyWith(fontSize: 15), maxLines: 3, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        ]),
+      );
+    }
+    if (phase == Phase.da) {
+      return _karte(
+        farbe: const Color(0xFF1D7A46),
+        child: Row(children: [
+          const Icon(Icons.check_circle, color: Colors.white, size: 40),
+          const SizedBox(width: 12),
+          Expanded(child: Text(k.ein != null ? 'Du bist am Eingang' : 'Angekommen', style: weiss.copyWith(fontSize: 22, fontWeight: FontWeight.w800))),
+        ]),
+      );
+    }
+    final n = _naechster(route!);
+    if (n == null) return const SizedBox.shrink();
+    return _karte(
+      child: Row(children: [
+        Icon(n.schritt.istZiel ? Icons.local_parking : n.schritt.icon, color: Colors.white, size: 52),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(strecke(n.abstand), style: weiss.copyWith(fontSize: 30, fontWeight: FontWeight.w800, height: 1.05)),
+            Text(n.schritt.istZiel ? (zielIstParkplatz ? 'Parkplatz' : 'Ziel') : n.schritt.text(Modus.auto),
+                style: weiss.copyWith(fontSize: 18, fontWeight: FontWeight.w600)),
+            if (n.schritt.strasse.isNotEmpty && !n.schritt.istZiel)
+              Text(n.schritt.strasse, style: weiss.copyWith(fontSize: 15, color: Colors.white70), overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _unten() {
+    final cs = Theme.of(context).colorScheme;
+    final steuerung = Row(children: [
+      IconButton.filledTonal(
+        tooltip: stumm ? 'Ansagen einschalten' : 'Ansagen ausschalten',
+        onPressed: () {
+          setState(() => stumm = !stumm);
+          if (stumm) tts.stop();
+        },
+        icon: Icon(stumm ? Icons.volume_off : Icons.volume_up),
+      ),
+      const SizedBox(width: 6),
+      Expanded(child: _restInfo()),
+      FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: cs.error, minimumSize: const Size(48, 48)),
+        onPressed: () => Navigator.pop(context),
+        child: Text(phase == Phase.da ? 'Fertig' : 'Beenden'),
+      ),
+    ]);
+
+    final zeigeTuer = phase == Phase.fuss || phase == Phase.da;
+    final fotos = k.fotosVom(phase == Phase.fuss ? ['Weg', 'Eingang', 'Hausansicht', 'Klingel'] : ['Eingang', 'Klingel', 'Hausansicht', 'Weg']).toList();
+
+    return Material(
+      elevation: 8,
+      color: cs.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (zeigeTuer && fotos.isNotEmpty)
+              SizedBox(
+                height: 150,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: fotos.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: fotos, start: i))),
+                    child: Stack(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.file(store.fotoDatei(fotos[i]), width: 200, height: 150, fit: BoxFit.cover, cacheWidth: 600),
+                      ),
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+                          child: Text(fotos[i].typ, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            if (zeigeTuer) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final (l, v) in [('Klingel', k.klingel), ('Etage', k.etage), ('Aufzug', k.aufzug), ('Schlüssel', k.schl)])
+                  if (v.isNotEmpty) Chip(label: Text('$l: $v'), visualDensity: VisualDensity.compact),
+                if (k.code.isNotEmpty)
+                  ActionChip(
+                    avatar: const Icon(Icons.key, size: 18),
+                    label: Text(codeSichtbar ? 'Code: ${k.code}' : 'Code zeigen'),
+                    onPressed: () => setState(() => codeSichtbar = !codeSichtbar),
+                  ),
+              ]),
+              if (k.hin.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(k.hin, style: TextStyle(color: cs.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
+                ),
+              const SizedBox(height: 8),
+            ],
+            if (phase == Phase.auto && zielIstParkplatz && k.parkNote.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  const Icon(Icons.local_parking, color: blau),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(k.parkNote, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                ]),
+              ),
+            steuerung,
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _restInfo() {
+    final r = route;
+    if (phase == Phase.auto && r != null) {
+      final rest = math.max(0.0, r.kum.last - entlang);
+      final sek = r.laenge > 0 ? r.sekunden * rest / r.laenge : 0.0;
+      final an = DateTime.now().add(Duration(seconds: sek.round()));
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${an.hour.toString().padLeft(2, '0')}:${an.minute.toString().padLeft(2, '0')} Uhr',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1D7A46))),
+        Text('${strecke(rest)} · ${dauer(sek)}', style: const TextStyle(fontSize: 14)),
+      ]);
+    }
+    return Text(
+      genau < 999 && genau > 25 ? 'GPS ungenau (±${genau.round()} m)' : k.titel,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}

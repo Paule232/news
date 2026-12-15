@@ -1,0 +1,397 @@
+import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../geo.dart';
+import '../main.dart';
+import '../model.dart';
+import '../standort.dart';
+import 'karte_waehlen.dart';
+
+class BearbeitenScreen extends StatefulWidget {
+  const BearbeitenScreen({super.key, this.original});
+  final Klient? original;
+  @override
+  State<BearbeitenScreen> createState() => _BearbeitenScreenState();
+}
+
+class _BearbeitenScreenState extends State<BearbeitenScreen> {
+  late final Klient d = widget.original?.kopie() ?? Klient(id: 'k${DateTime.now().millisecondsSinceEpoch}');
+  late final Map<String, TextEditingController> c = {
+    'kz': TextEditingController(text: d.kz),
+    'name': TextEditingController(text: d.name),
+    'adr': TextEditingController(text: d.adr),
+    'parkNote': TextEditingController(text: d.parkNote),
+    'weg': TextEditingController(text: d.weg),
+    'klingel': TextEditingController(text: d.klingel),
+    'etage': TextEditingController(text: d.etage),
+    'schl': TextEditingController(text: d.schl),
+    'code': TextEditingController(text: d.code),
+    'hin': TextEditingController(text: d.hin),
+  };
+  final Set<String> neueFotos = {};
+  bool geaendert = false;
+  bool gespeichert = false;
+  String? sucht; // 'park' oder 'ein', während GPS läuft
+
+  @override
+  void dispose() {
+    for (final x in c.values) {
+      x.dispose();
+    }
+    super.dispose();
+  }
+
+  void _markieren() => geaendert = true;
+
+  Future<void> _speichern() async {
+    final kz = c['kz']!.text.trim(), name = c['name']!.text.trim();
+    if (kz.isEmpty && name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bitte mindestens ein Kürzel eintragen.')));
+      return;
+    }
+    d
+      ..kz = kz.isEmpty ? name.substring(0, name.length.clamp(0, 4)) : kz
+      ..name = name
+      ..adr = c['adr']!.text.trim()
+      ..parkNote = c['parkNote']!.text.trim()
+      ..weg = c['weg']!.text.trim()
+      ..klingel = c['klingel']!.text.trim()
+      ..etage = c['etage']!.text.trim()
+      ..schl = c['schl']!.text.trim()
+      ..code = c['code']!.text.trim()
+      ..hin = c['hin']!.text.trim();
+    await store.speichern(d);
+    gespeichert = true;
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// Beim Abbrechen: frisch aufgenommene Fotos wieder löschen.
+  Future<void> _verwerfen() async {
+    for (final f in d.fotos.where((f) => neueFotos.contains(f.datei))) {
+      try {
+        await store.fotoDatei(f).delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _gps(String welcher) async {
+    setState(() => sucht = welcher);
+    try {
+      final r = await hierStehe();
+      setState(() {
+        if (welcher == 'park') {
+          d.park = r.punkt;
+        } else {
+          d.ein = r.punkt;
+        }
+        geaendert = true;
+      });
+      if (mounted) {
+        final gut = r.genauigkeit <= 15;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(gut
+              ? 'Gesetzt, auf etwa ${r.genauigkeit.round()} m genau.'
+              : 'Gesetzt, aber nur auf etwa ${r.genauigkeit.round()} m genau. Am besten draußen kurz warten und nochmal tippen, oder auf der Karte nachschieben.'),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      }
+    } finally {
+      if (mounted) setState(() => sucht = null);
+    }
+  }
+
+  Future<void> _karte(String welcher) async {
+    final start = (welcher == 'park' ? d.park : d.ein) ?? d.park ?? d.ein;
+    final p = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(builder: (_) => KarteWaehlenScreen(titel: welcher == 'park' ? 'Parkplatz wählen' : 'Eingang wählen', start: start, adresse: c['adr']!.text, farbe: welcher == 'park' ? blau : orange)),
+    );
+    if (p != null) {
+      setState(() {
+        if (welcher == 'park') {
+          d.park = p;
+        } else {
+          d.ein = p;
+        }
+        geaendert = true;
+      });
+    }
+  }
+
+  Future<void> _foto(ImageSource quelle) async {
+    final picker = ImagePicker();
+    final List<XFile> bilder;
+    if (quelle == ImageSource.camera) {
+      final x = await picker.pickImage(source: ImageSource.camera, maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+      bilder = x == null ? [] : [x];
+    } else {
+      bilder = await picker.pickMultiImage(maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+    }
+    for (final b in bilder) {
+      final typ = d.fotos.isEmpty ? 'Hausansicht' : (d.fotos.any((f) => f.typ == 'Eingang') ? 'Sonstiges' : 'Eingang');
+      final f = await store.fotoUebernehmen(b.path, typ);
+      neueFotos.add(f.datei);
+      setState(() {
+        d.fotos.add(f);
+        geaendert = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget feld(String k, String label, {String? hint, int zeilen = 1, TextInputType? typ}) => Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: TextField(
+            controller: c[k],
+            minLines: zeilen,
+            maxLines: zeilen == 1 ? 1 : 6,
+            keyboardType: typ ?? (zeilen > 1 ? TextInputType.multiline : TextInputType.text),
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => _markieren(),
+            decoration: InputDecoration(labelText: label, hintText: hint),
+          ),
+        );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (!geaendert || gespeichert) {
+          await _verwerfen();
+          if (context.mounted) Navigator.pop(context);
+          return;
+        }
+        final weg = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Änderungen verwerfen?'),
+            content: const Text('Was du hier eingetragen hast, wird nicht gespeichert.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Weiter bearbeiten')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Verwerfen')),
+            ],
+          ),
+        );
+        if (weg == true) {
+          await _verwerfen();
+          if (context.mounted) Navigator.pop(context);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.original == null ? 'Neuer Klient' : 'Bearbeiten'),
+          actions: [TextButton(onPressed: _speichern, child: const Text('Speichern', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)))],
+        ),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+          Row(children: [
+            Expanded(child: feld('kz', 'Kürzel', hint: 'z. B. M-14')),
+            const SizedBox(width: 10),
+            Expanded(child: feld('name', 'Anrede', hint: 'z. B. Frau M.')),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Keine vollen Namen und keine Diagnosen. Für die Anfahrt reicht das.', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          ),
+          feld('adr', 'Adresse', hint: 'Straße, Hausnummer, Ort', typ: TextInputType.streetAddress),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Als „Neu“ markieren'),
+            value: d.neu,
+            onChanged: (v) => setState(() {
+              d.neu = v;
+              geaendert = true;
+            }),
+          ),
+          _PinKarte(
+            titel: 'Parkplatz',
+            farbe: blau,
+            punkt: d.park,
+            laedt: sucht == 'park',
+            onGps: () => _gps('park'),
+            onKarte: () => _karte('park'),
+            onWeg: () => setState(() {
+              d.park = null;
+              geaendert = true;
+            }),
+          ),
+          feld('parkNote', 'Hinweis zum Parken', hint: 'z. B. Besucherparkplatz, nach 8 Uhr voll', zeilen: 2),
+          _PinKarte(
+            titel: 'Eingang',
+            farbe: orange,
+            punkt: d.ein,
+            laedt: sucht == 'ein',
+            onGps: () => _gps('ein'),
+            onKarte: () => _karte('ein'),
+            onWeg: () => setState(() {
+              d.ein = null;
+              geaendert = true;
+            }),
+          ),
+          feld('weg', 'Weg vom Parkplatz zur Tür', hint: 'z. B. Durch den Torbogen, dann rechts in den Hof', zeilen: 2),
+          Row(children: [
+            Expanded(child: feld('klingel', 'Klingel', hint: 'Name, Position')),
+            const SizedBox(width: 10),
+            Expanded(child: feld('etage', 'Etage', hint: 'z. B. 2. OG')),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: DropdownButtonFormField<String>(
+              initialValue: d.aufzug,
+              decoration: const InputDecoration(labelText: 'Aufzug'),
+              items: const [
+                DropdownMenuItem(value: '', child: Text('Unbekannt')),
+                DropdownMenuItem(value: 'ja', child: Text('Ja')),
+                DropdownMenuItem(value: 'nein', child: Text('Nein')),
+              ],
+              onChanged: (v) => setState(() {
+                d.aufzug = v ?? '';
+                geaendert = true;
+              }),
+            ),
+          ),
+          feld('schl', 'Schlüssel', hint: 'z. B. Schlüsselbox links neben der Tür'),
+          feld('code', 'Code der Schlüsselbox', hint: 'wird verdeckt angezeigt'),
+          feld('hin', 'Gut zu wissen', hint: 'z. B. Hund, Katze nicht rauslassen, Klingel defekt', zeilen: 3),
+          const SizedBox(height: 20),
+          const Text('Fotos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (d.fotos.isNotEmpty)
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: .82,
+              children: [
+                for (final f in d.fotos)
+                  Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(
+                      child: Stack(fit: StackFit.expand, children: [
+                        ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(store.fotoDatei(f), fit: BoxFit.cover, cacheWidth: 500)),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: IconButton.filled(
+                            style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            tooltip: 'Foto entfernen',
+                            onPressed: () => setState(() {
+                              d.fotos.remove(f);
+                              geaendert = true;
+                            }),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    DropdownButton<String>(
+                      value: fotoTypen.contains(f.typ) ? f.typ : 'Sonstiges',
+                      isExpanded: true,
+                      items: [for (final t in fotoTypen) DropdownMenuItem(value: t, child: Text(t))],
+                      onChanged: (v) => setState(() {
+                        f.typ = v ?? f.typ;
+                        geaendert = true;
+                      }),
+                    ),
+                  ]),
+              ],
+            ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: () => _foto(ImageSource.camera),
+                icon: const Icon(Icons.photo_camera),
+                label: const Text('Foto machen'),
+                style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _foto(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library),
+                label: const Text('Aus Galerie'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52)),
+              ),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Am hilfreichsten: Hausansicht von der Straße, der Weg, die Eingangstür und das Klingelschild.',
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(onPressed: _speichern, child: const Text('Speichern')),
+        ]),
+      ),
+    );
+  }
+}
+
+class _PinKarte extends StatelessWidget {
+  const _PinKarte({
+    required this.titel,
+    required this.farbe,
+    required this.punkt,
+    required this.laedt,
+    required this.onGps,
+    required this.onKarte,
+    required this.onWeg,
+  });
+  final String titel;
+  final Color farbe;
+  final LatLng? punkt;
+  final bool laedt;
+  final VoidCallback onGps, onKarte, onWeg;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: .6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border(left: BorderSide(color: farbe, width: 6)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(titel, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+          if (punkt != null) IconButton(onPressed: onWeg, icon: const Icon(Icons.delete_outline), tooltip: '$titel entfernen'),
+        ]),
+        Text(punkt != null ? 'Gesetzt: ${koord(punkt!)}' : 'Noch nicht gesetzt',
+            style: TextStyle(color: punkt != null ? Colors.green.shade700 : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: farbe, minimumSize: const Size(48, 48)),
+              onPressed: laedt ? null : onGps,
+              icon: laedt
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.my_location),
+              label: Text(laedt ? 'Suche GPS …' : 'Hier stehe ich', style: const TextStyle(fontSize: 15)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: onKarte,
+              icon: const Icon(Icons.map),
+              label: const Text('Auf Karte'),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}

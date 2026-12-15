@@ -1,0 +1,200 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+/// Was ein Foto zeigt.
+const fotoTypen = ['Hausansicht', 'Eingang', 'Weg', 'Klingel', 'Parkplatz', 'Sonstiges'];
+
+class Foto {
+  Foto(this.datei, this.typ);
+  final String datei; // Dateiname im Fotos-Ordner der App
+  String typ;
+
+  Map<String, dynamic> toJson() => {'datei': datei, 'typ': typ};
+  factory Foto.fromJson(Map<String, dynamic> j) => Foto(j['datei'] as String, (j['typ'] ?? 'Sonstiges') as String);
+}
+
+class Klient {
+  Klient({
+    required this.id,
+    this.kz = '',
+    this.name = '',
+    this.adr = '',
+    this.neu = true,
+    this.park,
+    this.ein,
+    this.parkNote = '',
+    this.weg = '',
+    this.klingel = '',
+    this.etage = '',
+    this.aufzug = '',
+    this.schl = '',
+    this.code = '',
+    this.hin = '',
+    List<Foto>? fotos,
+    DateTime? geaendert,
+  })  : fotos = fotos ?? [],
+        geaendert = geaendert ?? DateTime.now();
+
+  final String id;
+  String kz, name, adr;
+  bool neu;
+  LatLng? park, ein;
+  String parkNote, weg, klingel, etage, aufzug, schl, code, hin;
+  List<Foto> fotos;
+  DateTime geaendert;
+
+  String get titel => name.isNotEmpty ? name : kz;
+
+  /// Ziel für die Autofahrt: Parkplatz, sonst Eingang.
+  LatLng? get fahrZiel => park ?? ein;
+
+  List<String> get fehlt => [
+        if (park == null) 'Parkplatz',
+        if (ein == null) 'Eingang',
+        if (fotos.isEmpty) 'Fotos',
+      ];
+
+  Iterable<Foto> fotosVom(List<String> typen) => fotos.where((f) => typen.contains(f.typ));
+
+  Klient kopie() => Klient.fromJson(jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>);
+
+  static Map<String, double>? _p(LatLng? p) => p == null ? null : {'lat': p.latitude, 'lng': p.longitude};
+  static LatLng? _l(dynamic j) => j == null ? null : LatLng((j['lat'] as num).toDouble(), (j['lng'] as num).toDouble());
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kz': kz,
+        'name': name,
+        'adr': adr,
+        'neu': neu,
+        'park': _p(park),
+        'ein': _p(ein),
+        'parkNote': parkNote,
+        'weg': weg,
+        'klingel': klingel,
+        'etage': etage,
+        'aufzug': aufzug,
+        'schl': schl,
+        'code': code,
+        'hin': hin,
+        'fotos': fotos.map((f) => f.toJson()).toList(),
+        'geaendert': geaendert.toIso8601String(),
+      };
+
+  factory Klient.fromJson(Map<String, dynamic> j) => Klient(
+        id: j['id'] as String,
+        kz: (j['kz'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        adr: (j['adr'] ?? '') as String,
+        neu: (j['neu'] ?? false) as bool,
+        park: _l(j['park']),
+        ein: _l(j['ein']),
+        parkNote: (j['parkNote'] ?? '') as String,
+        weg: (j['weg'] ?? '') as String,
+        klingel: (j['klingel'] ?? '') as String,
+        etage: (j['etage'] ?? '') as String,
+        aufzug: (j['aufzug'] ?? '') as String,
+        schl: (j['schl'] ?? '') as String,
+        code: (j['code'] ?? '') as String,
+        hin: (j['hin'] ?? '') as String,
+        fotos: ((j['fotos'] ?? []) as List).map((f) => Foto.fromJson(f as Map<String, dynamic>)).toList(),
+        geaendert: DateTime.tryParse((j['geaendert'] ?? '') as String),
+      );
+}
+
+/// Speichert alle Klienten als JSON-Datei und die Fotos in einem Ordner,
+/// beides nur im privaten Speicher der App auf diesem Handy.
+class Store extends ChangeNotifier {
+  Store._(this._dir);
+  final Directory _dir;
+  final List<Klient> klienten = [];
+
+  static Future<Store> laden() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final s = Store._(dir);
+    await Directory('${dir.path}/fotos').create(recursive: true);
+    final f = File('${dir.path}/klienten.json');
+    if (await f.exists()) {
+      try {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        s.klienten.addAll(((j['klienten'] ?? []) as List).map((k) => Klient.fromJson(k as Map<String, dynamic>)));
+      } catch (_) {
+        // Defekte Datei nicht überschreiben, sondern beiseitelegen.
+        await f.copy('${dir.path}/klienten_defekt_${DateTime.now().millisecondsSinceEpoch}.json');
+      }
+    }
+    return s;
+  }
+
+  String fotoPfad(Foto f) => '${_dir.path}/fotos/${f.datei}';
+  File fotoDatei(Foto f) => File(fotoPfad(f));
+
+  /// Kopiert ein aufgenommenes Bild in den Fotos-Ordner der App.
+  Future<Foto> fotoUebernehmen(String quelle, String typ) async {
+    final name = 'f${DateTime.now().microsecondsSinceEpoch}.jpg';
+    await File(quelle).copy('${_dir.path}/fotos/$name');
+    return Foto(name, typ);
+  }
+
+  Klient? finde(String id) {
+    for (final k in klienten) {
+      if (k.id == id) return k;
+    }
+    return null;
+  }
+
+  Future<void> speichern(Klient k) async {
+    k.geaendert = DateTime.now();
+    final i = klienten.indexWhere((x) => x.id == k.id);
+    if (i >= 0) {
+      final alt = klienten[i];
+      klienten[i] = k;
+      await _aufraeumen(alt, k);
+    } else {
+      klienten.insert(0, k);
+    }
+    await _schreiben();
+  }
+
+  Future<void> entfernen(Klient k) async {
+    klienten.removeWhere((x) => x.id == k.id);
+    await _schreiben();
+  }
+
+  /// Fotos endgültig löschen (nach Ablauf von "Rückgängig").
+  Future<void> fotosLoeschen(Klient k) async {
+    for (final f in k.fotos) {
+      try {
+        await fotoDatei(f).delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> wiederherstellen(Klient k, int index) async {
+    klienten.insert(index.clamp(0, klienten.length), k);
+    await _schreiben();
+  }
+
+  Future<void> _aufraeumen(Klient alt, Klient neu) async {
+    final bleibt = neu.fotos.map((f) => f.datei).toSet();
+    for (final f in alt.fotos) {
+      if (!bleibt.contains(f.datei)) {
+        try {
+          await fotoDatei(f).delete();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _schreiben() async {
+    final f = File('${_dir.path}/klienten.json');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode({'version': 1, 'klienten': klienten.map((k) => k.toJson()).toList()}));
+    await tmp.rename(f.path);
+    notifyListeners();
+  }
+}
