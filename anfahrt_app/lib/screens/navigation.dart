@@ -327,6 +327,21 @@ class _NavigationScreenState extends State<NavigationScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Blickrichtung: beim Fahren die GPS-Richtung, im Stand die Richtung der Route
+  /// (sonst zeigt die Karte im Stand stur nach Norden).
+  double get _blick {
+    if (tempo > 1.5) return richtung;
+    final r = route, p = pos;
+    if (r == null || p == null || phase != Phase.auto) return richtung;
+    for (var j = idx + 1; j < r.punkte.length; j++) {
+      if (r.kum[j] - entlang >= 25 || j == r.punkte.length - 1) {
+        if (meter(p, r.punkte[j]) < 3) break;
+        return (const Distance().bearing(p, r.punkte[j]) + 360) % 360;
+      }
+    }
+    return richtung;
+  }
+
   NaviKamera? _kameraZiel(BuildContext context) {
     final p = pos;
     if (p == null) return null;
@@ -335,7 +350,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
       final zoom = tempo > 20 ? 15.6 : tempo > 10 ? 16.4 : 17.0;
       return NaviKamera(p,
           zoom: zoom,
-          richtung: richtung,
+          richtung: _blick,
           neigung: gekippt ? 58 : 0,
           // in der Fahrsicht sitzt die eigene Position im unteren Drittel
           obenFrei: gekippt ? hoehe * .38 : hoehe * .12,
@@ -362,7 +377,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             if (folgen && pos != null) setState(() => folgen = false);
           },
           position: pos,
-          richtung: richtung,
+          richtung: _blick,
           route: restLinie,
           routeZuFuss: phase == Phase.fuss,
           pfad: k.pfad.length >= 2 ? k.pfad : const [],
