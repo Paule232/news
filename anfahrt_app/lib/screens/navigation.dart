@@ -99,11 +99,21 @@ class _NavigationScreenState extends State<NavigationScreen> {
       ziel = k.ein;
     } else {
       try {
-        final t = await adresseSuchen(k.adr);
-        if (t.isEmpty) throw Exception();
-        ziel = t.first.punkt;
-      } catch (_) {
-        setState(() => fehler = 'Die Adresse wurde nicht gefunden. Bitte Parkplatz oder Eingang setzen.');
+        final f = await adresseFinden(k.adr);
+        if (f == null) {
+          setState(() => fehler = 'Die Adresse „${k.adr}“ wurde nicht gefunden. Bitte Adresse prüfen (Straße, Hausnummer, PLZ, Ort) '
+              'oder beim Klienten Parkplatz bzw. Eingang auf der Karte setzen.');
+          return;
+        }
+        ziel = f.punkt;
+        if (f.ungefaehr && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: const Duration(seconds: 8),
+            content: Text('Hausnummer nicht gefunden – Arrivo fährt zu „${f.name.split(',').take(2).join(',')}“. Vor Ort bitte Parkplatz setzen.'),
+          ));
+        }
+      } on SucheNichtErreichbar {
+        setState(() => fehler = 'Adresssuche nicht erreichbar. Ist mobiles Internet an?');
         return;
       }
     }

@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-const userAgent = 'Arrivo/0.9.4 (private Test-App)';
+const userAgent = 'Arrivo/0.9.5 (Android-App fuer die ambulante Pflege)';
 const _dist = Distance();
 
 double meter(LatLng a, LatLng b) => _dist.as(LengthUnit.Meter, a, b);
@@ -310,4 +310,146 @@ Fahrweg ausPfad(List<LatLng> pfad) {
     Modus.fuss,
     aufgezeichnet: true,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Robuste Adresssuche für die Navigation
+
+/// Ergebnis der Adresssuche: [ungefaehr] heißt, dass nur Straße oder Ort
+/// gefunden wurden, nicht das Haus.
+class Fundort {
+  Fundort(this.punkt, this.name, {this.ungefaehr = false});
+  final LatLng punkt;
+  final String name;
+  final bool ungefaehr;
+}
+
+class SucheNichtErreichbar implements Exception {
+  @override
+  String toString() => 'Keine Internetverbindung zum Suchdienst.';
+}
+
+/// Zerlegte Adresse: "Hauptstr. 5a, 2. OG, 12345 Musterstadt".
+class AdressTeile {
+  AdressTeile({required this.strasse, this.nr, this.plz, this.ort});
+  final String strasse;
+  final String? nr, plz, ort;
+
+  String get zeile => [
+        [strasse, ?nr].join(' '),
+        [?plz, ?ort].join(' '),
+      ].where((s) => s.trim().isNotEmpty).join(', ');
+}
+
+/// Räumt eine frei eingetippte Adresse auf: Stockwerk, Wohnung, Klammern,
+/// "c/o" fliegen raus, "Str." wird zu "Straße".
+String adresseAufraeumen(String a) {
+  var s = a.replaceAll(RegExp(r'\([^)]*\)'), ' ').replaceAll('\n', ', ');
+  final teile = s.split(RegExp(r'[,;]')).map((t) => t.trim()).where((t) => t.isNotEmpty).where((t) {
+    final l = t.toLowerCase();
+    if (RegExp(r'^(c/o|bei |z\. ?hd)').hasMatch(l)) return false;
+    if (RegExp(r'\b(\d+\.?\s*(og|etage|stock)|eg|ug|dg|og|hinterhaus|vorderhaus|seiteneingang|hh|whg\.?|wohnung|app\.?|apartment|zimmer|klingel)\b').hasMatch(l) &&
+        !RegExp(r'\d{5}').hasMatch(l) &&
+        !RegExp(r'(stra(ß|ss)e|str\.|weg|platz|gasse|allee|ring|damm)\b').hasMatch(l)) {
+      return false;
+    }
+    if (RegExp(r'^(deutschland|germany|de|österreich|schweiz)$').hasMatch(l)) return false;
+    return true;
+  }).toList();
+  s = teile.join(', ');
+  s = s.replaceAllMapped(RegExp(r'([a-zäöüß])str\.(?=\s|,|$)', caseSensitive: false), (m) => '${m[1]}straße');
+  s = s.replaceAllMapped(RegExp(r'\bStr\.(?=\s|,|$)'), (_) => 'Straße');
+  s = s.replaceAll(RegExp(r'\s+'), ' ').replaceAll(' ,', ',').trim();
+  return s;
+}
+
+AdressTeile? adresseZerlegen(String a) {
+  final s = adresseAufraeumen(a);
+  final plzOrt = RegExp(r'(\d{4,5})\s+([^,\d][^,]*)').firstMatch(s);
+  final teile = s.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+  if (teile.isEmpty) return null;
+  // Straße mit Hausnummer: "Hauptstraße 5a", "Am Bach 12-14", "Kirchgasse 1 b"
+  String? strasse, nr;
+  for (final t in teile) {
+    if (plzOrt != null && t.contains(plzOrt.group(1)!)) continue;
+    final m = RegExp(r'^(.*?[^\d\s])\s*(\d+\s?[a-zA-Z]?(?:\s?[-/]\s?\d+\s?[a-zA-Z]?)?)$').firstMatch(t);
+    if (m != null) {
+      strasse = m.group(1)!.trim();
+      nr = m.group(2)!.replaceAll(' ', '');
+    } else {
+      strasse ??= t;
+    }
+    break;
+  }
+  String? ort = plzOrt?.group(2)?.trim();
+  if (ort == null && teile.length > 1) ort = teile.last;
+  if (strasse == null || strasse == ort) return null;
+  if (nr == null && plzOrt == null && teile.length == 1) return null; // nur ein Ortsname
+  return AdressTeile(strasse: strasse, nr: nr, plz: plzOrt?.group(1), ort: ort);
+}
+
+Future<List<Treffer>> _photon(String q) async {
+  final uri = Uri.https('photon.komoot.io', '/api/', {'q': q, 'limit': '5', 'lang': 'de'});
+  final r = await http.get(uri, headers: {'User-Agent': userAgent}).timeout(const Duration(seconds: 12));
+  if (r.statusCode != 200) throw Exception('Photon ${r.statusCode}');
+  final f = (jsonDecode(r.body) as Map<String, dynamic>)['features'] as List;
+  return [
+    for (final e in f)
+      if (const ['DE', 'AT', 'CH'].contains((e['properties'] as Map)['countrycode']))
+        Treffer(
+          [for (final k in ['name', 'street', 'housenumber', 'postcode', 'city']) ?(e['properties'] as Map)[k]].join(' '),
+          LatLng((((e['geometry'] as Map)['coordinates'] as List)[1] as num).toDouble(), (((e['geometry'] as Map)['coordinates'] as List)[0] as num).toDouble()),
+        ),
+  ];
+}
+
+Future<List<Treffer>> _nominatimStrukturiert(AdressTeile a) async {
+  final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+    'street': [?a.nr, a.strasse].join(' '),
+    'postalcode': ?a.plz,
+    'city': ?a.ort,
+    'format': 'jsonv2',
+    'limit': '3',
+    'accept-language': 'de',
+    'countrycodes': 'de,at,ch',
+  });
+  final r = await http.get(uri, headers: {'User-Agent': userAgent}).timeout(const Duration(seconds: 15));
+  if (r.statusCode != 200) throw Exception('Suche nicht möglich (${r.statusCode})');
+  return [
+    for (final e in jsonDecode(r.body) as List)
+      Treffer(e['display_name'] as String, LatLng(double.parse(e['lat'] as String), double.parse(e['lon'] as String))),
+  ];
+}
+
+/// Sucht eine Adresse in mehreren Stufen: erst genau (zwei Suchdienste),
+/// dann nur Straße und Ort, zuletzt nur der Ort.
+Future<Fundort?> adresseFinden(String adresse) async {
+  final sauber = adresseAufraeumen(adresse);
+  final teile = adresseZerlegen(adresse);
+  var erreicht = false;
+
+  Future<Fundort?> versuch(Future<List<Treffer>> Function() suche, {bool ungefaehr = false}) async {
+    try {
+      final t = await suche();
+      erreicht = true;
+      return t.isEmpty ? null : Fundort(t.first.punkt, t.first.name, ungefaehr: ungefaehr);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final stufen = <(Future<List<Treffer>> Function(), bool)>[
+    (() => adresseSuchen(sauber), false),
+    if (teile != null) (() => _nominatimStrukturiert(teile), false),
+    (() => _photon(sauber), false),
+    if (teile != null && teile.nr != null)
+      (() => adresseSuchen(AdressTeile(strasse: teile.strasse, plz: teile.plz, ort: teile.ort).zeile), true),
+    if (teile != null && (teile.plz != null || teile.ort != null)) (() => adresseSuchen([?teile.plz, ?teile.ort].join(' ')), true),
+  ];
+  for (final (suche, ungefaehr) in stufen) {
+    final f = await versuch(suche, ungefaehr: ungefaehr);
+    if (f != null) return f;
+  }
+  if (!erreicht) throw SucheNichtErreichbar();
+  return null;
 }

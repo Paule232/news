@@ -61,7 +61,12 @@ class _KarteWaehlenScreenState extends State<KarteWaehlenScreen> {
       meldung = null;
     });
     try {
-      final t = await adresseSuchen(q);
+      var t = await adresseSuchen(q);
+      if (t.isEmpty) {
+        // zweiter Versuch: aufgeräumt, anderer Suchdienst, notfalls nur Straße/Ort
+        final f = await adresseFinden(q);
+        if (f != null) t = [Treffer(f.ungefaehr ? '${f.name} (ungefähr)' : f.name, f.punkt)];
+      }
       if (!mounted) return;
       setState(() {
         treffer = sofortSpringen && t.isNotEmpty ? [] : t;

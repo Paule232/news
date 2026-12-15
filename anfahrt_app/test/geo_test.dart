@@ -38,4 +38,17 @@ void main() {
     final a = aufRoute(r, const LatLng(51.0003, 9.0002), 0);
     expect(a.entlang, closeTo(33.4 + 14, 3));
   });
+
+  test('Adresse aufräumen und zerlegen', () {
+    expect(adresseAufraeumen('Hauptstr. 5a, 2. OG, 12345 Musterstadt'), 'Hauptstraße 5a, 12345 Musterstadt');
+    expect(adresseAufraeumen('Bahnhof Str. 3 (Hinterhaus), 01234 Bad Neustadt, Deutschland'), 'Bahnhof Straße 3, 01234 Bad Neustadt');
+    expect(adresseAufraeumen('c/o Meier, Lindenweg 3\nWaldhausen'), 'Lindenweg 3, Waldhausen');
+    final a = adresseZerlegen('Kirchgasse 1 b, 12346 Waldhausen')!;
+    expect((a.strasse, a.nr, a.plz, a.ort), ('Kirchgasse', '1b', '12346', 'Waldhausen'));
+    final b = adresseZerlegen('Am Bach 12-14, Waldhausen')!;
+    expect((b.strasse, b.nr, b.plz, b.ort), ('Am Bach', '12-14', null, 'Waldhausen'));
+    final c = adresseZerlegen('12345 Musterstadt, Hauptstr. 5')!;
+    expect((c.strasse, c.nr, c.plz, c.ort), ('Hauptstraße', '5', '12345', 'Musterstadt'));
+    expect(adresseZerlegen('Musterstadt'), isNull);
+  });
 }
