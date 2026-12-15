@@ -145,16 +145,25 @@ class Abgleich extends ChangeNotifier {
     laeuft = true;
     notifyListeners();
     try {
-      final e = await _mitVerbindung((a) async {
-        final e = await Abgleicher(store, zugang!, Krypto(_schluessel!)).abgleichen(a);
-        await _updateSuchen(a);
-        return e;
-      });
+      Future<Ergebnis> durchgang() => _mitVerbindung((a) async {
+            final e = await Abgleicher(store, zugang!, Krypto(_schluessel!)).abgleichen(a);
+            await _updateSuchen(a);
+            return e;
+          });
+      Ergebnis e;
+      try {
+        e = await durchgang();
+      } on AblageFehler catch (f) {
+        // Das NAS wacht oft erst beim ersten Zugriff auf: einmal kurz warten und neu versuchen.
+        if (f.kennung != 'zeit') rethrow;
+        await Future.delayed(const Duration(seconds: 5));
+        e = await durchgang();
+      }
       zuletzt = DateTime.now();
       meldung = '$e${zuletztUeberVpn ? ' (über VPN)' : ''}';
       fehler = false;
     } on AblageFehler catch (f) {
-      meldung = f.text;
+      meldung = f.kennung == 'zeit' ? '${f.text} Vermutlich schlief die Festplatte – beim nächsten Mal klappt es meist.' : f.text;
       fehler = true;
     } on SchluesselFalsch catch (f) {
       meldung = f.toString();

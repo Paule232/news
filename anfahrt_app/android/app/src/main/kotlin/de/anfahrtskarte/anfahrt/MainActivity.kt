@@ -33,6 +33,22 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /** Arbeit im Hintergrund, Antwort auf dem Hauptthread. */
+    /** Technische Fehler (z. B. Zeitüberschreitung im SMB-Protokoll) in Klartext übersetzen. */
+    private fun verstaendlich(e: Throwable): Pair<String, String> {
+        var u: Throwable? = e
+        while (u != null) {
+            if (u is java.util.concurrent.TimeoutException || u is java.net.SocketTimeoutException) {
+                return "zeit" to "Das NAS hat nicht rechtzeitig geantwortet."
+            }
+            if (u is java.net.SocketException || u is java.io.EOFException ||
+                u is com.hierynomus.protocol.transport.TransportException) {
+                return "zeit" to "Die Verbindung zum NAS ist abgebrochen."
+            }
+            u = u.cause
+        }
+        return "fehler" to (e.message ?: e.toString())
+    }
+
     private fun imHintergrund(ergebnis: MethodChannel.Result, block: () -> Any?) {
         arbeiter.execute {
             try {
@@ -46,7 +62,8 @@ class MainActivity : FlutterFragmentActivity() {
             } catch (e: NotImplementedError) {
                 haupt.post { ergebnis.notImplemented() }
             } catch (e: Throwable) {
-                haupt.post { ergebnis.error("fehler", e.message ?: e.toString(), null) }
+                val (k, text) = verstaendlich(e)
+                haupt.post { ergebnis.error(k, text, null) }
             }
         }
     }

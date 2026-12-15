@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-const userAgent = 'Arrivo/0.9.2 (private Test-App)';
+const userAgent = 'Arrivo/0.9.3 (private Test-App)';
 const _dist = Distance();
 
 double meter(LatLng a, LatLng b) => _dist.as(LengthUnit.Meter, a, b);

@@ -33,8 +33,8 @@ class SmbAblage private constructor(
     companion object {
         private val config: SmbConfig = SmbConfig.builder()
             .withSecurityProvider(BCSecurityProvider()) // Android bringt nicht alle Verfahren mit (MD4, AES-CMAC)
-            .withTimeout(20, TimeUnit.SECONDS)
-            .withSoTimeout(30, TimeUnit.SECONDS)
+            .withTimeout(60, TimeUnit.SECONDS) // schlafende NAS-Festplatten brauchen zum Anlaufen eine Weile
+            .withSoTimeout(75, TimeUnit.SECONDS)
             .withEncryptData(false) // SMB-3-Verschlüsselung nutzen, wenn der Server sie anbietet
             .build()
 
