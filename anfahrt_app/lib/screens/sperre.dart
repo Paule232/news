@@ -104,7 +104,7 @@ class _EinrichtungScreenState extends State<EinrichtungScreen> {
   bool? bioDa;
   bool bioOk = false;
   bool arbeitet = false;
-  static const pinLaenge = 6;
+  static const pinLaenge = Sicherheit.neuePinLaenge;
 
   @override
   void initState() {
@@ -203,7 +203,7 @@ class _EinrichtungScreenState extends State<EinrichtungScreen> {
           Text(schritt == 1 ? 'Hallo ${nameC.text.trim()}!' : 'PIN wiederholen', style: weiss.copyWith(fontSize: 28, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text(
-            fehler ? 'Die PINs stimmen nicht überein. Nochmal von vorn.' : (schritt == 1 ? 'Lege eine 6-stellige PIN fest.' : 'Gib die PIN zur Sicherheit noch einmal ein.'),
+            fehler ? 'Die PINs stimmen nicht überein. Nochmal von vorn.' : (schritt == 1 ? 'Lege eine 4-stellige PIN fest.' : 'Gib die PIN zur Sicherheit noch einmal ein.'),
             textAlign: TextAlign.center,
             style: weiss.copyWith(fontSize: 16, color: fehler ? const Color(0xFFFF9A8C) : Colors.white70),
           ),
@@ -305,14 +305,17 @@ class _EinrichtungScreenState extends State<EinrichtungScreen> {
 
 class SperrScreen extends StatefulWidget {
   /// [nachStart]: nach dem Entsperren zur Liste; sonst einfach schließen.
-  const SperrScreen({super.key, this.nachStart = true});
+  /// Mit [grund] dient der Bildschirm nur zur Bestätigung einer Aktion
+  /// (z. B. Klient entfernen): abbrechbar, liefert `true` bei Erfolg.
+  const SperrScreen({super.key, this.nachStart = true, this.grund});
   final bool nachStart;
+  final String? grund;
   @override
   State<SperrScreen> createState() => _SperrScreenState();
 }
 
 class _SperrScreenState extends State<SperrScreen> {
-  static const pinLaenge = 6;
+  int get pinLaenge => Sicherheit.pinLaenge;
   String pin = '';
   bool fehler = false;
   bool prueft = false;
@@ -323,7 +326,7 @@ class _SperrScreenState extends State<SperrScreen> {
   void initState() {
     super.initState();
     _wartenPruefen();
-    if (Sicherheit.biometrie) {
+    if (Sicherheit.biometrie && widget.grund == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _finger());
     }
   }
@@ -350,7 +353,9 @@ class _SperrScreenState extends State<SperrScreen> {
   }
 
   void _offen() {
-    if (widget.nachStart) {
+    if (widget.grund != null) {
+      Navigator.of(context).pop(true);
+    } else if (widget.nachStart) {
       zurApp(context);
     } else {
       Navigator.of(context).pop();
@@ -358,7 +363,7 @@ class _SperrScreenState extends State<SperrScreen> {
   }
 
   Future<void> _finger() async {
-    final ok = await Sicherheit.biometriePruefen('Arrivo entsperren');
+    final ok = await Sicherheit.biometriePruefen(widget.grund ?? 'Arrivo entsperren');
     if (ok && mounted) _offen();
   }
 
@@ -413,8 +418,9 @@ class _SperrScreenState extends State<SperrScreen> {
   @override
   Widget build(BuildContext context) {
     final gesperrt = warten > Duration.zero;
+    final bestaetigen = widget.grund != null;
     return PopScope(
-      canPop: false,
+      canPop: bestaetigen,
       child: Scaffold(
         body: DecoratedBox(
           decoration: _verlauf,
@@ -425,8 +431,9 @@ class _SperrScreenState extends State<SperrScreen> {
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Image.asset('assets/bilder/logo.png', width: 76, height: 76),
                   const SizedBox(height: 14),
-                  Text(Sicherheit.name.isNotEmpty ? 'Hallo ${Sicherheit.name}' : 'Arrivo',
-                      style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+                  Text(bestaetigen ? widget.grund! : (Sicherheit.name.isNotEmpty ? 'Hallo ${Sicherheit.name}' : 'Arrivo'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white, fontSize: bestaetigen ? 24 : 28, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
                   Text(
                     gesperrt
@@ -450,9 +457,9 @@ class _SperrScreenState extends State<SperrScreen> {
                   ),
                   const SizedBox(height: 14),
                   TextButton(
-                    onPressed: _vergessen,
+                    onPressed: bestaetigen ? () => Navigator.of(context).pop(false) : _vergessen,
                     style: TextButton.styleFrom(foregroundColor: Colors.white70),
-                    child: const Text('PIN vergessen?'),
+                    child: Text(bestaetigen ? 'Abbrechen' : 'PIN vergessen?'),
                   ),
                 ]),
               ),
@@ -581,21 +588,22 @@ class _PinAendernScreenState extends State<_PinAendernScreen> {
   String meldung = 'Aktuelle PIN eingeben';
 
   String get aktuell => [alt, neu, neu2][schritt];
+  int get laenge => schritt == 0 ? Sicherheit.pinLaenge : Sicherheit.neuePinLaenge;
 
   Future<void> _ziffer(String z) async {
-    if (aktuell.length >= 6) return;
+    if (aktuell.length >= laenge) return;
     setState(() {
       fehler = false;
       if (schritt == 0) alt += z;
       if (schritt == 1) neu += z;
       if (schritt == 2) neu2 += z;
     });
-    if (aktuell.length < 6) return;
+    if (aktuell.length < laenge) return;
     if (schritt == 0) {
       if (await Sicherheit.pinPruefen(alt)) {
         setState(() {
           schritt = 1;
-          meldung = 'Neue 6-stellige PIN';
+          meldung = 'Neue 4-stellige PIN';
         });
       } else {
         final w = await Sicherheit.wartezeit();
@@ -641,7 +649,7 @@ class _PinAendernScreenState extends State<_PinAendernScreen> {
                 const SizedBox(height: 30),
                 PinFeld(
                   laenge: aktuell.length,
-                  max: 6,
+                  max: laenge,
                   fehler: fehler,
                   onZiffer: _ziffer,
                   onLoeschen: () => setState(() {
@@ -657,4 +665,12 @@ class _PinAendernScreenState extends State<_PinAendernScreen> {
       ),
     );
   }
+}
+
+/// Fragt vor heiklen Aktionen nach Fingerabdruck oder PIN.
+Future<bool> identitaetBestaetigen(BuildContext context, String grund) async {
+  if (Sicherheit.biometrie && await Sicherheit.biometriePruefen(grund)) return true;
+  if (!context.mounted) return false;
+  final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => SperrScreen(grund: grund)));
+  return ok == true;
 }

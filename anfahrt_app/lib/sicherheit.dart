@@ -14,6 +14,11 @@ class Sicherheit {
   static final _auth = LocalAuthentication();
 
   static String name = '';
+
+  /// Neue PINs haben 4 Stellen. Eine 6-stellige PIN aus Version 0.5
+  /// gilt weiter, bis sie geändert wird.
+  static const neuePinLaenge = 4;
+  static int pinLaenge = neuePinLaenge;
   static bool biometrie = false;
   static bool _eingerichtet = false;
   static bool get eingerichtet => _eingerichtet;
@@ -25,6 +30,8 @@ class Sicherheit {
     try {
       name = await _s.read(key: 'name') ?? '';
       biometrie = await _s.read(key: 'biometrie') == '1';
+      final hatPin = await _s.read(key: 'pin_hash') != null;
+      pinLaenge = int.tryParse(await _s.read(key: 'pin_laenge') ?? '') ?? (hatPin ? 6 : neuePinLaenge);
       _eingerichtet = name.isNotEmpty && (await _s.read(key: 'pin_hash')) != null;
     } catch (_) {
       // Schlüsselspeicher defekt (z. B. nach Wiederherstellung): neu einrichten
@@ -60,6 +67,8 @@ class Sicherheit {
     final salz = base64Encode(List.generate(16, (_) => r.nextInt(256)));
     await _s.write(key: 'pin_salz', value: salz);
     await _s.write(key: 'pin_hash', value: _hash(salz, pin));
+    await _s.write(key: 'pin_laenge', value: '${pin.length}');
+    pinLaenge = pin.length;
     await _s.write(key: 'fehler', value: '0');
   }
 
@@ -114,6 +123,7 @@ class Sicherheit {
     await _s.deleteAll();
     name = '';
     biometrie = false;
+    pinLaenge = neuePinLaenge;
     _eingerichtet = false;
   }
 }

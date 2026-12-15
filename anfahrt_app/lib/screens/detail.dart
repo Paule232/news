@@ -7,6 +7,7 @@ import '../main.dart';
 import '../model.dart';
 import 'bearbeiten.dart';
 import 'navigation.dart';
+import 'sperre.dart';
 
 Future<void> extern(BuildContext context, Uri u) async {
   final ok = await launchUrl(u, mode: LaunchMode.externalApplication);
@@ -182,6 +183,24 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _entfernen(BuildContext context, Klient k) async {
+    final ja = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${k.titel} entfernen?'),
+        content: const Text('Der Klient wird mit Parkplatz, Weg und allen Fotos von diesem Handy gelöscht.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Entfernen'),
+          ),
+        ],
+      ),
+    );
+    if (ja != true || !context.mounted) return;
+    if (!await identitaetBestaetigen(context, '${k.titel} entfernen')) return;
+    if (!context.mounted) return;
     final index = store.klienten.indexOf(k);
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
