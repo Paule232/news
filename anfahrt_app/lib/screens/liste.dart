@@ -4,6 +4,7 @@ import '../main.dart';
 import '../model.dart';
 import 'abgleich.dart';
 import 'bearbeiten.dart';
+import 'zeit.dart';
 import 'detail.dart';
 import 'sperre.dart';
 import 'tour.dart';
@@ -47,6 +48,7 @@ class _ListeScreenState extends State<ListeScreen> {
                 padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
                 sliver: SliverList.list(children: [
                   const UpdateKarte(),
+                  const DienstKarte(),
                   const _TourKarte(),
                   const SizedBox(height: 12),
                   TextField(

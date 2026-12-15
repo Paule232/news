@@ -112,6 +112,20 @@ class TourScreen extends StatelessWidget {
       }
       touren.starten();
       k = touren.aktueller(store);
+      if (arbeitszeit.aktiv == null && context.mounted) {
+        final dienst = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Dienst beginnen?'),
+            content: const Text('Arbeitszeit und Kilometer ab jetzt erfassen.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nein')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ja, Dienst beginnen')),
+            ],
+          ),
+        );
+        if (dienst == true) await arbeitszeit.beginnen();
+      }
     }
     if (k == null || !context.mounted) return;
     Navigator.push(context, MaterialPageRoute(builder: (_) => NavigationScreen(klient: k!, inTour: true)));

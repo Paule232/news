@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:anfahrt/abgleich/abgleich.dart';
 import 'package:anfahrt/main.dart';
 import 'package:anfahrt/model.dart';
 import 'package:anfahrt/screens/liste.dart';
 import 'package:anfahrt/screens/tour.dart';
 import 'package:anfahrt/tour.dart';
+import 'package:anfahrt/zeit.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +49,8 @@ void main() {
     await t.runAsync(() async {
       store = await Store.laden();
       touren = await TourStore.laden();
+      arbeitszeit = await ZeitStore.laden();
+      abgleich = Abgleich(store);
       final daten = [
         ('MK', 'Hauptstr. 5, 12345 Musterstadt'),
         ('HB', 'Lindenweg 3, 12345 Musterstadt'),

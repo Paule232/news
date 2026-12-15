@@ -46,3 +46,12 @@ Die APK für aktuelle Handys liegt danach unter `build/app/outputs/flutter-apk/a
 - Keine Stauinfos, keine Spurempfehlungen
 - Ohne Internet gibt es keine Karte und keine Route
 - Signiert mit einem Test-Schlüssel, nur zum direkten Installieren gedacht, nicht für den Play Store
+
+## Arbeitszeit
+
+Auf der Startseite: „Dienst beginnen“, „Pause“/„Weiter“ und „Beenden“. Während des Dienstes
+zählt Arrivo per GPS die **gefahrenen** Kilometer (unter ca. 11 km/h, also zu Fuß, zählt nichts).
+Die Monatsübersicht (Kalender-Symbol oder Tippen auf die Dienst-Karte) zeigt Stunden und Kilometer;
+Dienste lassen sich korrigieren oder nachtragen. Export über das Download-Symbol als PDF
+(mit Unterschriftszeilen) oder CSV für Excel. Die Daten bleiben nur auf dem Handy (`zeit.json`)
+und werden nicht mit dem NAS abgeglichen.

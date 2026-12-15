@@ -7,10 +7,12 @@ import 'screens/sperre.dart';
 import 'sicherheit.dart';
 import 'screens/start.dart';
 import 'tour.dart';
+import 'zeit.dart';
 
 late Store store;
 late TourStore touren;
 late Abgleich abgleich;
+late ZeitStore arbeitszeit;
 final navKey = GlobalKey<NavigatorState>();
 
 const blau = Color(0xFF1F5FD6); // Parkplatz
@@ -21,11 +23,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   store = await Store.laden();
   touren = await TourStore.laden();
+  arbeitszeit = await ZeitStore.laden();
   abgleich = Abgleich(store);
   await abgleich.laden();
   store.beiAenderung = abgleich.bald;
   abgleich.bald(sofort: true);
   await Sicherheit.laden();
+  arbeitszeit.zaehlen(); // läuft noch ein Dienst, weiter Kilometer zählen
   runApp(const AnfahrtApp());
 }
 
@@ -90,6 +94,9 @@ class _AnfahrtAppState extends State<AnfahrtApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
+      locale: const Locale('de'),
+      supportedLocales: const [Locale('de')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: const StartScreen(),
     );
   }

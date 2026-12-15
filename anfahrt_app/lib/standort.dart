@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -37,16 +40,78 @@ Future<LatLng?> letzterStandort() async {
 
 /// Laufende Positionen, auch wenn der Bildschirm aus ist oder die Kamera offen ist
 /// (Android zeigt dazu eine Benachrichtigung).
-Stream<Position> positionen({required String titel, required String text, int abstand = 2}) => Geolocator.getPositionStream(
+///
+/// Geolocator kennt nur einen Positions-Strom gleichzeitig. Darum laufen alle
+/// Anfragen (Navigation, Wegaufzeichnung, Kilometerzähler) über [Ortung]: Sie
+/// abonniert einmal mit der feinsten gewünschten Einstellung und verteilt.
+Stream<Position> positionen({required String titel, required String text, int abstand = 2}) {
+  late final _Anfrage a;
+  final c = StreamController<Position>(
+    onListen: () => Ortung._an(a),
+    onCancel: () => Ortung._aus(a),
+  );
+  a = _Anfrage(titel, text, abstand, c);
+  return c.stream;
+}
+
+class _Anfrage {
+  _Anfrage(this.titel, this.text, this.abstand, this.ziel);
+  final String titel, text;
+  final int abstand;
+  final StreamController<Position> ziel;
+}
+
+class Ortung {
+  static final List<_Anfrage> _aktiv = [];
+  static StreamSubscription<Position>? _sub;
+  static (int, String, String)? _laeuftMit;
+
+  static void _an(_Anfrage a) {
+    _aktiv.add(a);
+    _neuAbonnieren();
+  }
+
+  static void _aus(_Anfrage a) {
+    _aktiv.remove(a);
+    _neuAbonnieren();
+  }
+
+  static void _neuAbonnieren() {
+    if (_aktiv.isEmpty) {
+      _sub?.cancel();
+      _sub = null;
+      _laeuftMit = null;
+      return;
+    }
+    final abstand = _aktiv.map((a) => a.abstand).reduce(min);
+    final zuletzt = _aktiv.last; // die neueste Anfrage bestimmt den Text der Benachrichtigung
+    final wunsch = (abstand, zuletzt.titel, zuletzt.text);
+    if (wunsch == _laeuftMit && _sub != null) return;
+    _sub?.cancel();
+    _laeuftMit = wunsch;
+    _sub = Geolocator.getPositionStream(
       locationSettings: AndroidSettings(
         accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: abstand,
-        intervalDuration: const Duration(seconds: 1),
+        intervalDuration: Duration(seconds: abstand <= 2 ? 1 : 2),
         foregroundNotificationConfig: ForegroundNotificationConfig(
-          notificationTitle: titel,
-          notificationText: text,
+          notificationTitle: zuletzt.titel,
+          notificationText: zuletzt.text,
           enableWakeLock: true,
           setOngoing: true,
         ),
       ),
+    ).listen(
+      (p) {
+        for (final a in List.of(_aktiv)) {
+          a.ziel.add(p);
+        }
+      },
+      onError: (Object f) {
+        for (final a in List.of(_aktiv)) {
+          a.ziel.addError(f);
+        }
+      },
     );
+  }
+}

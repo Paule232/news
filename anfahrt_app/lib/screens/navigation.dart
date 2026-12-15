@@ -107,19 +107,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
         return;
       }
     }
-    _sub = Geolocator.getPositionStream(
-      locationSettings: AndroidSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 2,
-        intervalDuration: const Duration(seconds: 1),
-        foregroundNotificationConfig: ForegroundNotificationConfig(
-          notificationTitle: 'Navigation läuft',
-          notificationText: 'Anfahrt zu ${k.titel}',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
-      ),
-    ).listen(_neuePosition, onError: (_) => setState(() => fehler = 'Kein GPS-Signal.'));
+    _sub = positionen(titel: 'Navigation läuft', text: 'Anfahrt zu ${k.titel}').listen(_neuePosition, onError: (_) => setState(() => fehler = 'Kein GPS-Signal.'));
   }
 
   Future<void> _sag(String text) async {
