@@ -9,12 +9,21 @@ import 'package:path_provider/path_provider.dart';
 const fotoTypen = ['Hausansicht', 'Eingang', 'Weg', 'Klingel', 'Parkplatz', 'Sonstiges'];
 
 class Foto {
-  Foto(this.datei, this.typ);
+  Foto(this.datei, this.typ, {this.punkt});
   final String datei; // Dateiname im Fotos-Ordner der App
   String typ;
+  LatLng? punkt; // wo das Foto aufgenommen wurde, falls bekannt
 
-  Map<String, dynamic> toJson() => {'datei': datei, 'typ': typ};
-  factory Foto.fromJson(Map<String, dynamic> j) => Foto(j['datei'] as String, (j['typ'] ?? 'Sonstiges') as String);
+  Map<String, dynamic> toJson() => {
+        'datei': datei,
+        'typ': typ,
+        if (punkt != null) 'punkt': {'lat': punkt!.latitude, 'lng': punkt!.longitude},
+      };
+  factory Foto.fromJson(Map<String, dynamic> j) => Foto(
+        j['datei'] as String,
+        (j['typ'] ?? 'Sonstiges') as String,
+        punkt: j['punkt'] == null ? null : LatLng((j['punkt']['lat'] as num).toDouble(), (j['punkt']['lng'] as num).toDouble()),
+      );
 }
 
 class Klient {
@@ -59,6 +68,9 @@ class Klient {
       ];
 
   Iterable<Foto> fotosVom(List<String> typen) => fotos.where((f) => typen.contains(f.typ));
+
+  /// Erstes Foto einer Art, z. B. 'Parkplatz' oder 'Eingang'.
+  Foto? fotoVom(String typ) => fotosVom([typ]).firstOrNull;
 
   Klient kopie() => Klient.fromJson(jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>);
 
@@ -134,10 +146,10 @@ class Store extends ChangeNotifier {
   File fotoDatei(Foto f) => File(fotoPfad(f));
 
   /// Kopiert ein aufgenommenes Bild in den Fotos-Ordner der App.
-  Future<Foto> fotoUebernehmen(String quelle, String typ) async {
+  Future<Foto> fotoUebernehmen(String quelle, String typ, {LatLng? punkt}) async {
     final name = 'f${DateTime.now().microsecondsSinceEpoch}.jpg';
     await File(quelle).copy('${_dir.path}/fotos/$name');
-    return Foto(name, typ);
+    return Foto(name, typ, punkt: punkt);
   }
 
   Klient? finde(String id) {

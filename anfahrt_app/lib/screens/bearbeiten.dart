@@ -75,32 +75,47 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
     }
   }
 
+  /// Punkt per GPS setzen und gleich danach ein Foto von dieser Stelle machen.
   Future<void> _gps(String welcher) async {
+    final typ = welcher == 'park' ? 'Parkplatz' : 'Eingang';
     setState(() => sucht = welcher);
+    ({LatLng punkt, double genauigkeit})? r;
     try {
-      final r = await hierStehe();
+      r = await hierStehe();
       setState(() {
         if (welcher == 'park') {
-          d.park = r.punkt;
+          d.park = r!.punkt;
         } else {
-          d.ein = r.punkt;
+          d.ein = r!.punkt;
         }
         geaendert = true;
       });
-      if (mounted) {
-        final gut = r.genauigkeit <= 15;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(gut
-              ? 'Gesetzt, auf etwa ${r.genauigkeit.round()} m genau.'
-              : 'Gesetzt, aber nur auf etwa ${r.genauigkeit.round()} m genau. Am besten draußen kurz warten und nochmal tippen, oder auf der Karte nachschieben.'),
-        ));
-      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
       }
+      return;
     } finally {
       if (mounted) setState(() => sucht = null);
+    }
+    // Kamera öffnen; abbrechen ist erlaubt, der Punkt bleibt gesetzt.
+    final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+    if (x != null) {
+      final f = await store.fotoUebernehmen(x.path, typ, punkt: r.punkt);
+      neueFotos.add(f.datei);
+      if (!mounted) return;
+      setState(() {
+        // Das neue Foto zeigt diese Stelle; ältere derselben Art rücken nach hinten.
+        d.fotos.insert(0, f);
+        geaendert = true;
+      });
+    }
+    if (mounted) {
+      final m = r.genauigkeit;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$typ gesetzt${x != null ? ' mit Foto' : ''}, '
+            '${m <= 15 ? 'auf etwa ${m.round()} m genau.' : 'aber nur auf etwa ${m.round()} m genau. Auf der Karte kannst du ihn nachschieben.'}'),
+      ));
     }
   }
 
@@ -212,6 +227,7 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             titel: 'Parkplatz',
             farbe: blau,
             punkt: d.park,
+            foto: d.fotoVom('Parkplatz'),
             laedt: sucht == 'park',
             onGps: () => _gps('park'),
             onKarte: () => _karte('park'),
@@ -225,6 +241,7 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             titel: 'Eingang',
             farbe: orange,
             punkt: d.ein,
+            foto: d.fotoVom('Eingang'),
             laedt: sucht == 'ein',
             onGps: () => _gps('ein'),
             onKarte: () => _karte('ein'),
@@ -340,6 +357,7 @@ class _PinKarte extends StatelessWidget {
     required this.titel,
     required this.farbe,
     required this.punkt,
+    required this.foto,
     required this.laedt,
     required this.onGps,
     required this.onKarte,
@@ -348,6 +366,7 @@ class _PinKarte extends StatelessWidget {
   final String titel;
   final Color farbe;
   final LatLng? punkt;
+  final Foto? foto;
   final bool laedt;
   final VoidCallback onGps, onKarte, onWeg;
 
@@ -364,33 +383,39 @@ class _PinKarte extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text(titel, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+          if (foto != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.file(store.fotoDatei(foto!), width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
+              ),
+            ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(titel, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              Text(punkt != null ? 'Gesetzt: ${koord(punkt!)}' : 'Noch nicht gesetzt',
+                  style: TextStyle(color: punkt != null ? Colors.green.shade700 : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+            ]),
+          ),
           if (punkt != null) IconButton(onPressed: onWeg, icon: const Icon(Icons.delete_outline), tooltip: '$titel entfernen'),
         ]),
-        Text(punkt != null ? 'Gesetzt: ${koord(punkt!)}' : 'Noch nicht gesetzt',
-            style: TextStyle(color: punkt != null ? Colors.green.shade700 : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: farbe, minimumSize: const Size(48, 48)),
-              onPressed: laedt ? null : onGps,
-              icon: laedt
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.my_location),
-              label: Text(laedt ? 'Suche GPS …' : 'Hier stehe ich', style: const TextStyle(fontSize: 15)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: onKarte,
-              icon: const Icon(Icons.map),
-              label: const Text('Auf Karte'),
-            ),
-          ),
-        ]),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: farbe, foregroundColor: Colors.white, minimumSize: const Size(48, 52)),
+          onPressed: laedt ? null : onGps,
+          icon: laedt
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.add_a_photo),
+          label: Text(laedt ? 'Suche GPS …' : 'Hier stehe ich + Foto'),
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 44)),
+          onPressed: onKarte,
+          icon: const Icon(Icons.map),
+          label: const Text('Auf der Karte setzen oder verschieben'),
+        ),
       ]),
     );
   }

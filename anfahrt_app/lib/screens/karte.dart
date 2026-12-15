@@ -7,10 +7,8 @@ const _paket = 'de.anfahrtskarte.anfahrt';
 enum KartenArt { strasse, satellit }
 
 class _Server {
-  const _Server(this.name, this.url, this.hinweis, {this.sub = const [], this.maxNativ = 19});
+  const _Server(this.name, this.url, this.hinweis);
   final String name, url, hinweis;
-  final List<String> sub;
-  final int maxNativ;
 }
 
 /// Straßenkarten in der Reihenfolge, in der sie probiert werden.
@@ -35,9 +33,8 @@ int _fehlerInFolge = 0;
 TileLayer _layer(_Server s, {bool oben = false}) => TileLayer(
       key: ValueKey(s.url),
       urlTemplate: s.url,
-      subdomains: s.sub,
       userAgentPackageName: _paket,
-      maxNativeZoom: s.maxNativ,
+      maxNativeZoom: 19,
       maxZoom: 21,
       errorTileCallback: (tile, error, stack) {
         kartenFehler.value = '${s.name}: ${error.toString().split('\n').first}';

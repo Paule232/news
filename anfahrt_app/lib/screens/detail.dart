@@ -94,6 +94,7 @@ class _DetailScreenState extends State<DetailScreen> {
               zeichen: const Text('P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19)),
               titel: 'Parkplatz',
               punkt: k.park,
+              bild: k.fotoVom('Parkplatz'),
               text: k.parkNote,
               linie: true,
             ),
@@ -104,6 +105,7 @@ class _DetailScreenState extends State<DetailScreen> {
               titel: 'Zu Fuß zum Eingang',
               unter: abstand != null ? 'ca. ${strecke(abstand)}' : null,
               text: k.weg.isEmpty ? 'Kein Weg beschrieben' : k.weg,
+              bild: k.fotoVom('Weg'),
               gedimmt: k.weg.isEmpty,
               linie: true,
               gestrichelt: true,
@@ -113,6 +115,7 @@ class _DetailScreenState extends State<DetailScreen> {
               zeichen: const Icon(Icons.door_front_door, color: Colors.white),
               titel: 'Eingang',
               punkt: k.ein,
+              bild: k.fotoVom('Eingang'),
               extra: _fakten(k),
             ),
           ]),
@@ -176,6 +179,7 @@ class _Stufe extends StatelessWidget {
     required this.zeichen,
     required this.titel,
     this.punkt,
+    this.bild,
     this.text = '',
     this.unter,
     this.extra,
@@ -189,6 +193,7 @@ class _Stufe extends StatelessWidget {
   final String titel, text;
   final String? unter;
   final LatLng? punkt;
+  final Foto? bild;
   final Widget? extra;
   final bool linie, gestrichelt, hohl, gedimmt;
 
@@ -234,6 +239,18 @@ class _Stufe extends StatelessWidget {
                   child: Text(text, style: TextStyle(fontSize: 15, color: gedimmt ? cs.onSurfaceVariant : null)),
                 ),
               ?extra,
+              if (bild != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: [bild!]))),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.file(store.fotoDatei(bild!), height: 150, width: double.infinity, fit: BoxFit.cover, cacheWidth: 900,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    ),
+                  ),
+                ),
               if (punkt != null)
                 Wrap(spacing: 4, children: [
                   TextButton(onPressed: () => extern(context, gmSatellit(punkt!)), child: const Text('Satellitenbild')),

@@ -477,6 +477,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
     ]);
 
     final zeigeTuer = phase == Phase.fuss || phase == Phase.da;
+    final rt = route;
+    final nahe = rt != null && rt.kum.last - entlang < 500;
+    final parkFoto = k.fotoVom('Parkplatz');
     final fotos = k.fotosVom(phase == Phase.fuss ? ['Weg', 'Eingang', 'Hausansicht', 'Klingel'] : ['Eingang', 'Klingel', 'Hausansicht', 'Weg']).toList();
 
     return Material(
@@ -534,13 +537,24 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 ),
               const SizedBox(height: 8),
             ],
-            if (phase == Phase.auto && zielIstParkplatz && k.parkNote.isNotEmpty)
+            if (phase == Phase.auto && zielIstParkplatz && (k.parkNote.isNotEmpty || (nahe && parkFoto != null)))
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(children: [
-                  const Icon(Icons.local_parking, color: blau),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(k.parkNote, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                  if (nahe && parkFoto != null)
+                    GestureDetector(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: [parkFoto]))),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.file(store.fotoDatei(parkFoto), width: 110, height: 82, fit: BoxFit.cover, cacheWidth: 330),
+                        ),
+                      ),
+                    )
+                  else
+                    const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.local_parking, color: blau)),
+                  Expanded(child: Text(k.parkNote.isNotEmpty ? k.parkNote : 'So sieht der Parkplatz aus', maxLines: 3, overflow: TextOverflow.ellipsis)),
                 ]),
               ),
             steuerung,
