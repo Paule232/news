@@ -11,6 +11,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../geo.dart';
 import '../main.dart';
 import '../model.dart';
+import '../sicherheit.dart';
+import '../tour.dart';
 import '../standort.dart';
 import 'detail.dart';
 import 'karte.dart';
@@ -19,8 +21,11 @@ enum Phase { start, auto, fuss, da }
 
 /// Navigation in zwei Teilen: mit dem Auto zum Parkplatz, dann zu Fuß zum Eingang.
 class NavigationScreen extends StatefulWidget {
-  const NavigationScreen({super.key, required this.klient});
+  const NavigationScreen({super.key, required this.klient, this.inTour = false});
   final Klient klient;
+
+  /// Teil der geplanten Tour: an der Tür geht es mit „Fertig – weiter“ zum Nächsten.
+  final bool inTour;
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
 }
@@ -54,10 +59,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
   int stationGezeigt = -1;
   bool vomWeg = false;
   KartenArt art = KartenArt.strasse;
+  bool ankunftGesagt = false;
 
   @override
   void initState() {
     super.initState();
+    Sicherheit.navigationen++; // während der Navigation nicht sperren
     WakelockPlus.enable();
     tts.setLanguage('de-DE');
     _starten();
@@ -65,6 +72,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
 
   @override
   void dispose() {
+    Sicherheit.navigationen--;
     _sub?.cancel();
     tts.stop();
     WakelockPlus.disable();
@@ -130,6 +138,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
         angesagt.clear();
         fehler = null;
       });
+      if (m == Modus.auto && !ankunftGesagt) {
+        ankunftGesagt = true;
+        final an = DateTime.now().add(Duration(seconds: r.sekunden.round()));
+        _sag('Ankunft etwa um ${an.hour} Uhr ${an.minute == 0 ? '' : an.minute}.');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => fehler = m == Modus.auto ? 'Route konnte nicht berechnet werden. Ist Internet an?' : null);
@@ -151,7 +164,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
         _zuFuss(ansage: false);
       } else {
         phase = Phase.auto;
-        _sag('Die Route zu ${zielIstParkplatz ? 'dem Parkplatz' : k.ein != null ? 'dem Eingang' : 'der Adresse'} wird berechnet.');
+        final (nr, gesamt) = touren.stand(store);
+        _sag('${widget.inTour ? 'Patient $nr von $gesamt: ${k.titel}. ' : ''}'
+            'Die Route zu ${zielIstParkplatz ? 'dem Parkplatz' : k.ein != null ? 'dem Eingang' : 'der Adresse'} wird berechnet.');
         _routeBerechnen(Modus.auto);
       }
       _kamera();
@@ -527,14 +542,20 @@ class _NavigationScreenState extends State<NavigationScreen> {
         }),
         icon: Icon(art == KartenArt.satellit ? Icons.map : Icons.satellite_alt),
       ),
+      if (widget.inTour) ...[
+        const SizedBox(width: 6),
+        IconButton.filledTonal(tooltip: 'Patient überspringen', onPressed: _ueberspringen, icon: const Icon(Icons.skip_next)),
+      ],
       const SizedBox(width: 6),
       Expanded(child: _restInfo()),
       FilledButton(
         style: FilledButton.styleFrom(backgroundColor: cs.error, minimumSize: const Size(48, 48)),
         onPressed: () => Navigator.pop(context),
-        child: Text(phase == Phase.da ? 'Fertig' : 'Beenden'),
+        child: Text(widget.inTour ? 'Pause' : (phase == Phase.da ? 'Fertig' : 'Beenden')),
       ),
     ]);
+    final naechster = widget.inTour ? _naechsterPatient() : null;
+    final (nr, gesamt) = touren.stand(store);
 
     final zeigeTuer = phase == Phase.fuss || phase == Phase.da;
     final rt = route;
@@ -619,6 +640,20 @@ class _NavigationScreenState extends State<NavigationScreen> {
                   Expanded(child: Text(k.parkNote.isNotEmpty ? k.parkNote : 'So sieht der Parkplatz aus', maxLines: 3, overflow: TextOverflow.ellipsis)),
                 ]),
               ),
+            if (widget.inTour && (phase == Phase.fuss || phase == Phase.da))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1D7A46), minimumSize: const Size(48, 58)),
+                  onPressed: () => _weiter(Status.fertig),
+                  icon: const Icon(Icons.check_circle),
+                  label: Text(
+                    naechster != null ? 'Fertig – weiter zu ${naechster.titel} (${nr + 1}/$gesamt)' : 'Fertig – Tour abschließen',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
             steuerung,
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -664,7 +699,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${an.hour.toString().padLeft(2, '0')}:${an.minute.toString().padLeft(2, '0')} Uhr',
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1D7A46))),
-        Text('${strecke(rest)} · ${dauer(sek)}', style: const TextStyle(fontSize: 14)),
+        Text('${strecke(rest)} · ${dauer(sek)}${widget.inTour ? ' · ${touren.stand(store).$1}/${touren.stand(store).$2}' : ''}', style: const TextStyle(fontSize: 14)),
       ]);
     }
     return Text(
@@ -672,5 +707,59 @@ class _NavigationScreenState extends State<NavigationScreen> {
       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       overflow: TextOverflow.ellipsis,
     );
+  }
+
+  // ------------------------------------------------------------------ Tour
+
+  /// Der Patient nach diesem, falls die Tour weitergeht.
+  Klient? _naechsterPatient() {
+    // wie touren.aktueller(), nachdem dieser Patient erledigt ist
+    for (final x in touren.klienten(store)) {
+      if (x.id != k.id && touren.statusVon(x.id) == Status.offen) return x;
+    }
+    return null;
+  }
+
+  Future<void> _ueberspringen() async {
+    final ja = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${k.titel} überspringen?'),
+        content: const Text('Der Patient bleibt in der Tour und kann später noch angefahren werden.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Überspringen')),
+        ],
+      ),
+    );
+    if (ja == true) _weiter(Status.ausgelassen);
+  }
+
+  Future<void> _weiter(Status st) async {
+    touren.setzen(k.id, st);
+    final n = touren.aktueller(store);
+    if (n != null) {
+      await tts.stop();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(PageRouteBuilder(
+        pageBuilder: (_, _, _) => NavigationScreen(klient: n, inTour: true),
+        transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
+      ));
+      return;
+    }
+    final ausgelassen = touren.status.values.where((v) => v == Status.ausgelassen).length;
+    _sag('Tour geschafft. Gute Arbeit!');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.celebration, color: orange, size: 48),
+        title: const Text('Tour geschafft!'),
+        content: Text(ausgelassen == 0
+            ? 'Alle Patienten erledigt.'
+            : '$ausgelassen ${ausgelassen == 1 ? 'Patient wurde' : 'Patienten wurden'} übersprungen.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+    if (mounted) Navigator.pop(context);
   }
 }

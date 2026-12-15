@@ -5,6 +5,7 @@ import '../model.dart';
 import 'bearbeiten.dart';
 import 'detail.dart';
 import 'sperre.dart';
+import 'tour.dart';
 import '../sicherheit.dart';
 
 class ListeScreen extends StatefulWidget {
@@ -20,7 +21,7 @@ class _ListeScreenState extends State<ListeScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: store,
+      listenable: Listenable.merge([store, touren]),
       builder: (context, _) {
         final ql = q.trim().toLowerCase();
         final liste = store.klienten.where((k) {
@@ -41,6 +42,8 @@ class _ListeScreenState extends State<ListeScreen> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
                 sliver: SliverList.list(children: [
+                  const _TourKarte(),
+                  const SizedBox(height: 12),
                   TextField(
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Suchen: Kürzel, Name, Straße'),
                     onChanged: (v) => setState(() => q = v),
@@ -58,6 +61,46 @@ class _ListeScreenState extends State<ListeScreen> {
           ]),
         );
       },
+    );
+  }
+}
+
+/// Einstieg in den Tourenplaner, zeigt den Stand der Tour.
+class _TourKarte extends StatelessWidget {
+  const _TourKarte();
+  @override
+  Widget build(BuildContext context) {
+    final l = touren.klienten(store);
+    final (nr, gesamt) = touren.stand(store);
+    final aktuell = touren.aktueller(store);
+    final (titel, unter) = l.isEmpty
+        ? ('Tour planen', 'Patienten für morgen in Reihenfolge bringen')
+        : !touren.laeuft
+            ? ('Tour starten', '$gesamt ${gesamt == 1 ? 'Patient' : 'Patienten'} geplant · als Erstes ${l.first.titel}')
+            : aktuell == null
+                ? ('Tour erledigt', 'Alle $gesamt Patienten geschafft')
+                : ('Tour fortsetzen', 'Als Nächstes $nr/$gesamt: ${aktuell.titel}');
+    return Material(
+      color: touren.laeuft && aktuell != null ? orange : nachtblau,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TourScreen())),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(children: [
+            const Icon(Icons.route, color: Colors.white, size: 34),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(titel, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+                Text(unter, style: const TextStyle(color: Colors.white70, fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+            const Icon(Icons.chevron_right, color: Colors.white),
+          ]),
+        ),
+      ),
     );
   }
 }

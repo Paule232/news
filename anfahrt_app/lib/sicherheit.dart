@@ -26,6 +26,9 @@ class Sicherheit {
   /// Nach so langer Zeit im Hintergrund wird die App wieder gesperrt.
   static const sperrNach = Duration(minutes: 5);
 
+  /// Offene Navigationen: solange eine läuft, sperrt sich die App nicht.
+  static int navigationen = 0;
+
   static Future<void> laden() async {
     try {
       name = await _s.read(key: 'name') ?? '';

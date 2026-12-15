@@ -411,6 +411,7 @@ class _SperrScreenState extends State<SperrScreen> {
     if (ja != true) return;
     await store.allesLoeschen();
     await Sicherheit.allesLoeschen();
+    touren.allesLoeschen();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const EinrichtungScreen()), (_) => false);
   }
@@ -540,6 +541,7 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
     if (ja != true) return;
     await store.allesLoeschen();
     await Sicherheit.allesLoeschen();
+    touren.allesLoeschen();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const EinrichtungScreen()), (_) => false);
   }

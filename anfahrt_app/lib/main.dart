@@ -4,8 +4,10 @@ import 'model.dart';
 import 'screens/sperre.dart';
 import 'sicherheit.dart';
 import 'screens/start.dart';
+import 'tour.dart';
 
-late final Store store;
+late Store store;
+late TourStore touren;
 final navKey = GlobalKey<NavigatorState>();
 
 const blau = Color(0xFF1F5FD6); // Parkplatz
@@ -15,6 +17,7 @@ const nachtblau = Color(0xFF0B2C79); // Arrivo-Grundfarbe
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   store = await Store.laden();
+  touren = await TourStore.laden();
   await Sicherheit.laden();
   runApp(const AnfahrtApp());
 }
@@ -49,7 +52,7 @@ class _AnfahrtAppState extends State<AnfahrtApp> with WidgetsBindingObserver {
     } else if (s == AppLifecycleState.resumed) {
       final w = _weg;
       _weg = null;
-      if (w != null && !_gesperrt && Sicherheit.eingerichtet && DateTime.now().difference(w) > Sicherheit.sperrNach) {
+      if (w != null && !_gesperrt && Sicherheit.eingerichtet && Sicherheit.navigationen == 0 && DateTime.now().difference(w) > Sicherheit.sperrNach) {
         _gesperrt = true;
         navKey.currentState
             ?.push(PageRouteBuilder(pageBuilder: (_, _, _) => const SperrScreen(nachStart: false), transitionDuration: Duration.zero))

@@ -18,6 +18,7 @@ Alle Daten (Klienten, Fotos) bleiben nur im privaten Speicher der App auf dem Ha
   - Am Eingang: Klingel, Etage, Schlüssel und Code auf einen Blick
   - Läuft weiter, wenn der Bildschirm aus ist (Benachrichtigung „Navigation läuft“)
 - Alternativ: mit Google Maps fahren
+- **Tourenplaner**: Patienten nach Ort auswählen und in der Reihenfolge antippen, per Griff verschieben, als Stammtour speichern. „Tour starten“ führt zum ersten Patienten; an der Tür bringt „Fertig – weiter“ zum nächsten, mit angesagter Ankunftszeit. Überspringen ist möglich. Während der Navigation sperrt sich die App nicht.
 
 ## Dienste
 
