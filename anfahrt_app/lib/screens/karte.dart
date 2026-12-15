@@ -17,13 +17,12 @@ class _Server {
 /// Antwortet einer nicht, wird automatisch der nächste genommen.
 const _strassen = [
   _Server('OpenStreetMap', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap'),
-  _Server('CARTO', 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', '© OpenStreetMap © CARTO',
-      sub: ['a', 'b', 'c', 'd'], maxNativ: 20),
+  _Server('Esri', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', 'Karte: Esri, HERE, Garmin, © OpenStreetMap'),
 ];
 const _satellit = _Server('Esri', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     'Bild: Esri, Maxar, Earthstar Geographics');
-const _beschriftung = _Server('CARTO', 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}.png', '© OpenStreetMap © CARTO',
-    sub: ['a', 'b', 'c', 'd'], maxNativ: 20);
+const _beschriftung = _Server('Esri', 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+    'Straßen: Esri');
 
 /// Welcher Straßenkarten-Server gerade genutzt wird (gilt für die ganze App).
 final strassenServer = ValueNotifier<int>(0);
