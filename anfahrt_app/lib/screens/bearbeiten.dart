@@ -1,3 +1,4 @@
+import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import '../geo.dart';
 import '../main.dart';
 import '../model.dart';
 import '../standort.dart';
+import 'karte.dart';
 import 'karte_waehlen.dart';
 import 'weg_aufzeichnen.dart';
 
@@ -18,10 +20,14 @@ class BearbeitenScreen extends StatefulWidget {
 
 class _BearbeitenScreenState extends State<BearbeitenScreen> {
   late final Klient d = widget.original?.kopie() ?? Klient(id: 'k${DateTime.now().millisecondsSinceEpoch}');
+  late final AdressTeile? _teile = adresseZerlegen(d.adr);
   late final Map<String, TextEditingController> c = {
     'kz': TextEditingController(text: d.kz),
     'name': TextEditingController(text: d.name),
-    'adr': TextEditingController(text: d.adr),
+    'str': TextEditingController(text: _teile?.strasse ?? d.adr),
+    'nr': TextEditingController(text: _teile?.nr ?? ''),
+    'plz': TextEditingController(text: _teile?.plz ?? ''),
+    'ort': TextEditingController(text: _teile?.ort ?? ''),
     'parkNote': TextEditingController(text: d.parkNote),
     'weg': TextEditingController(text: d.weg),
     'klingel': TextEditingController(text: d.klingel),
@@ -35,11 +41,102 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
   bool gespeichert = false;
   String? sucht; // 'park' oder 'ein', während GPS läuft
 
+  // Adressprüfung
+  late String? geprueftFuer = d.adrPunkt != null ? _adresse : null;
+  bool prueft = false;
+  String? pruefMeldung;
+  bool nichtGefunden = false;
+  final ortFokus = FocusNode();
+
+  /// Die Adresse aus den Einzelfeldern: „Hauptstraße 5, 12345 Musterstadt“.
+  String get _adresse {
+    final str = c['str']!.text.trim(), nr = c['nr']!.text.trim(), plz = c['plz']!.text.trim(), ort = c['ort']!.text.trim();
+    if (str.isEmpty && plz.isEmpty && ort.isEmpty) return '';
+    return [
+      [str, nr].where((x) => x.isNotEmpty).join(' '),
+      [plz, ort].where((x) => x.isNotEmpty).join(' '),
+    ].where((x) => x.isNotEmpty).join(', ');
+  }
+
+  bool get _geprueft => d.adrPunkt != null && geprueftFuer == _adresse;
+
+  /// Bekannte Orte (mit PLZ) aus den vorhandenen Klienten.
+  late final Map<String, String> _plzOrt = {
+    for (final k in store.klienten)
+      if (adresseZerlegen(k.adr) case AdressTeile(:final plz?, :final ort?)) plz: ort,
+  };
+  late final List<String> _orte = {
+    for (final k in store.klienten)
+      if (adresseZerlegen(k.adr)?.ort case final o? when o.isNotEmpty) o,
+  }.toList()
+    ..sort();
+
+  void _adresseGeaendert() {
+    final plz = c['plz']!.text.trim();
+    if (plz.length == 5 && c['ort']!.text.trim().isEmpty && _plzOrt[plz] != null) {
+      c['ort']!.text = _plzOrt[plz]!;
+    }
+    setState(() {
+      geaendert = true;
+      if (!_geprueft) {
+        pruefMeldung = null;
+        nichtGefunden = false;
+      }
+    });
+  }
+
+  Future<void> _pruefen() async {
+    final a = _adresse;
+    if (a.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      prueft = true;
+      pruefMeldung = null;
+      nichtGefunden = false;
+    });
+    try {
+      final f = await adresseFinden(a);
+      if (!mounted) return;
+      setState(() {
+        if (f == null) {
+          nichtGefunden = true;
+          pruefMeldung = 'Nicht gefunden. Bitte Schreibweise prüfen oder das Haus auf der Karte antippen.';
+        } else {
+          d.adrPunkt = f.punkt;
+          geprueftFuer = a;
+          geaendert = true;
+          pruefMeldung = f.ungefaehr ? 'Nur die Straße bzw. der Ort wurde gefunden. Bitte auf der Karte das Haus antippen.' : null;
+        }
+      });
+    } on SucheNichtErreichbar {
+      if (mounted) setState(() => pruefMeldung = 'Keine Internetverbindung. Prüfen geht später auch noch.');
+    } finally {
+      if (mounted) setState(() => prueft = false);
+    }
+  }
+
+  Future<void> _hausAufKarte() async {
+    final a = _adresse;
+    final p = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(builder: (_) => KarteWaehlenScreen(titel: 'Haus antippen', start: d.adrPunkt, adresse: a, farbe: nachtblau)),
+    );
+    if (p == null || !mounted) return;
+    setState(() {
+      d.adrPunkt = p;
+      geprueftFuer = a;
+      geaendert = true;
+      pruefMeldung = null;
+      nichtGefunden = false;
+    });
+  }
+
   @override
   void dispose() {
     for (final x in c.values) {
       x.dispose();
     }
+    ortFokus.dispose();
     super.dispose();
   }
 
@@ -54,7 +151,7 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
     d
       ..kz = kz.isEmpty ? name.substring(0, name.length.clamp(0, 3)).toUpperCase() : kz
       ..name = name
-      ..adr = c['adr']!.text.trim()
+      ..adr = _adresse
       ..parkNote = c['parkNote']!.text.trim()
       ..weg = c['weg']!.text.trim()
       ..klingel = c['klingel']!.text.trim()
@@ -62,6 +159,16 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
       ..schl = c['schl']!.text.trim()
       ..code = c['code']!.text.trim()
       ..hin = c['hin']!.text.trim();
+    if (!_geprueft) {
+      d.adrPunkt = null;
+      // Ungeprüfte Adresse still im Hintergrund suchen; nur ein genauer Treffer wird übernommen.
+      if (d.adr.isNotEmpty) {
+        try {
+          final f = await adresseFinden(d.adr).timeout(const Duration(seconds: 10));
+          if (f != null && !f.ungefaehr) d.adrPunkt = f.punkt;
+        } catch (_) {}
+      }
+    }
     await store.speichern(d);
     gespeichert = true;
     if (mounted) Navigator.pop(context);
@@ -159,7 +266,7 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
     final start = (welcher == 'park' ? d.park : d.ein) ?? d.park ?? d.ein;
     final p = await Navigator.push<LatLng>(
       context,
-      MaterialPageRoute(builder: (_) => KarteWaehlenScreen(titel: welcher == 'park' ? 'Parkplatz wählen' : 'Eingang wählen', start: start, adresse: c['adr']!.text, farbe: welcher == 'park' ? blau : orange)),
+      MaterialPageRoute(builder: (_) => KarteWaehlenScreen(titel: welcher == 'park' ? 'Parkplatz wählen' : 'Eingang wählen', start: start, adresse: _adresse, farbe: welcher == 'park' ? blau : orange)),
     );
     if (p != null) {
       setState(() {
@@ -206,6 +313,18 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             textCapitalization: TextCapitalization.sentences,
             onChanged: (_) => _markieren(),
             decoration: InputDecoration(labelText: label, hintText: hint),
+          ),
+        );
+
+    Widget adressFeld(String k, String label, {TextInputType? typ, TextCapitalization gross = TextCapitalization.none, int? laenge}) => Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: TextField(
+            controller: c[k],
+            keyboardType: typ,
+            textCapitalization: gross,
+            maxLength: laenge,
+            onChanged: (_) => _adresseGeaendert(),
+            decoration: InputDecoration(labelText: label, counterText: ''),
           ),
         );
 
@@ -265,7 +384,66 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             padding: const EdgeInsets.only(top: 4),
             child: Text('Bitte keine Diagnosen eintragen. Alles bleibt nur auf diesem Handy, geschützt mit deiner PIN.', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           ),
-          feld('adr', 'Adresse', hint: 'Straße, Hausnummer, Ort', typ: TextInputType.streetAddress),
+          const Padding(
+            padding: EdgeInsets.only(top: 18),
+            child: Text('Adresse', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          ),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 3, child: adressFeld('str', 'Straße', typ: TextInputType.streetAddress, gross: TextCapitalization.words)),
+            const SizedBox(width: 10),
+            Expanded(child: adressFeld('nr', 'Nr.', gross: TextCapitalization.characters)),
+          ]),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: adressFeld('plz', 'PLZ', typ: TextInputType.number, laenge: 5)),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: RawAutocomplete<String>(
+                  textEditingController: c['ort'],
+                  focusNode: ortFokus,
+                  optionsBuilder: (v) {
+                    final q = v.text.trim().toLowerCase();
+                    if (q.isEmpty) return const [];
+                    return _orte.where((o) => o.toLowerCase().startsWith(q) && o.toLowerCase() != q);
+                  },
+                  onSelected: (_) => _adresseGeaendert(),
+                  fieldViewBuilder: (context, ctrl, fokus, fertig) => TextField(
+                    controller: ctrl,
+                    focusNode: fokus,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (_) => _adresseGeaendert(),
+                    decoration: const InputDecoration(labelText: 'Ort'),
+                  ),
+                  optionsViewBuilder: (context, waehlen, optionen) => Align(
+                    alignment: Alignment.topLeft,
+                    child: Material(
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(8),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 220, maxWidth: 260),
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          children: [for (final o in optionen) ListTile(title: Text(o), onTap: () => waehlen(o))],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+          _AdressPruefung(
+            punkt: _geprueft ? d.adrPunkt : null,
+            prueft: prueft,
+            meldung: pruefMeldung,
+            nichtGefunden: nichtGefunden,
+            leer: _adresse.isEmpty,
+            onPruefen: _pruefen,
+            onKarte: _hausAufKarte,
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Als „Neu“ markieren'),
@@ -538,6 +716,71 @@ class _WegKarte extends StatelessWidget {
           icon: const Icon(Icons.fiber_manual_record),
           label: Text(da ? 'Neu aufzeichnen' : 'Weg aufzeichnen'),
         ),
+      ]),
+    );
+  }
+}
+
+/// Unter der Adresse: „Adresse prüfen“ bzw. Vorschau des gefundenen Hauses.
+class _AdressPruefung extends StatelessWidget {
+  const _AdressPruefung({
+    required this.punkt,
+    required this.prueft,
+    required this.meldung,
+    required this.nichtGefunden,
+    required this.leer,
+    required this.onPruefen,
+    required this.onKarte,
+  });
+  final LatLng? punkt;
+  final bool prueft, nichtGefunden, leer;
+  final String? meldung;
+  final VoidCallback onPruefen, onKarte;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = punkt;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (p == null)
+          OutlinedButton.icon(
+            onPressed: leer || prueft ? null : onPruefen,
+            icon: prueft ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.travel_explore),
+            label: Text(prueft ? 'Suche …' : 'Adresse prüfen'),
+          )
+        else ...[
+          Row(children: [
+            const Icon(Icons.check_circle, color: Color(0xFF1D7A46)),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Adresse gefunden – Arrivo findet hierher.', style: TextStyle(fontWeight: FontWeight.w600))),
+            TextButton(onPressed: onKarte, child: const Text('Korrigieren')),
+          ]),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 150,
+              child: IgnorePointer(
+                child: FlutterMap(
+                  key: ValueKey(p),
+                  options: MapOptions(initialCenter: p, initialZoom: 17),
+                  children: [
+                    ...kartenEbenen(KartenArt.strasse),
+                    MarkerLayer(markers: [zielMarker(p, farbe: nachtblau, kind: const Icon(Icons.home, color: Colors.white, size: 22))]),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (meldung != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(meldung!, style: TextStyle(color: p == null && nichtGefunden ? cs.error : const Color(0xFFB7791F), fontWeight: FontWeight.w600)),
+          ),
+        if (nichtGefunden && p == null)
+          TextButton.icon(onPressed: onKarte, icon: const Icon(Icons.map), label: const Text('Haus auf der Karte antippen')),
       ]),
     );
   }

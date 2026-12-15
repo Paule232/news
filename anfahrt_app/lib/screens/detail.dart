@@ -82,7 +82,7 @@ class _DetailScreenState extends State<DetailScreen> {
               style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: (k.fahrZiel == null && k.adr.isEmpty)
                   ? null
-                  : () => extern(context, k.fahrZiel != null ? gmFahren(k.fahrZiel!) : gmAdresse(k.adr)),
+                  : () => extern(context, (k.fahrZiel ?? k.adrPunkt) != null ? gmFahren((k.fahrZiel ?? k.adrPunkt)!) : gmAdresse(k.adr)),
             ),
             if (k.fehlt.isNotEmpty) ...[
               const SizedBox(height: 10),

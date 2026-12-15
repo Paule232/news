@@ -42,6 +42,7 @@ class Klient {
     this.neu = true,
     this.park,
     this.ein,
+    this.adrPunkt,
     this.parkNote = '',
     this.weg = '',
     this.klingel = '',
@@ -61,6 +62,7 @@ class Klient {
   String kz, anrede, name, adr; // name = Nachname
   bool neu;
   LatLng? park, ein;
+  LatLng? adrPunkt; // geprüfter Ort der Adresse (Haus), für den Erstbesuch
   String parkNote, weg, klingel, etage, aufzug, schl, code, hin;
   List<Foto> fotos;
   List<LatLng> pfad; // aufgezeichneter Fußweg vom Parkplatz zur Tür
@@ -108,6 +110,7 @@ class Klient {
         'neu': neu,
         'park': _p(park),
         'ein': _p(ein),
+        if (adrPunkt != null) 'adrPunkt': _p(adrPunkt),
         'parkNote': parkNote,
         'weg': weg,
         'klingel': klingel,
@@ -138,6 +141,7 @@ class Klient {
         neu: (j['neu'] ?? false) as bool,
         park: _l(j['park']),
         ein: _l(j['ein']),
+        adrPunkt: _l(j['adrPunkt']),
         parkNote: (j['parkNote'] ?? '') as String,
         weg: (j['weg'] ?? '') as String,
         klingel: (j['klingel'] ?? '') as String,

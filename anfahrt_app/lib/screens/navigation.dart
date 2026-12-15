@@ -97,6 +97,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
       zielIstParkplatz = true;
     } else if (k.ein != null) {
       ziel = k.ein;
+    } else if (k.adrPunkt != null) {
+      ziel = k.adrPunkt;
     } else {
       try {
         final f = await adresseFinden(k.adr);
@@ -456,7 +458,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             if (pos != null && ziel != null)
               FilledButton.tonal(onPressed: () => _routeBerechnen(phase == Phase.fuss ? Modus.fuss : Modus.auto), child: const Text('Nochmal versuchen')),
             FilledButton.tonal(
-              onPressed: () => extern(context, k.fahrZiel != null ? gmFahren(k.fahrZiel!) : gmAdresse(k.adr)),
+              onPressed: () => extern(context, (k.fahrZiel ?? k.adrPunkt) != null ? gmFahren((k.fahrZiel ?? k.adrPunkt)!) : gmAdresse(k.adr)),
               child: const Text('Google Maps'),
             ),
           ]),
