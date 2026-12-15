@@ -3,17 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-class FtpFehler implements Exception {
-  FtpFehler(this.text, {this.anmeldung = false});
-  final String text;
-  final bool anmeldung; // Benutzer oder Passwort falsch
-  @override
-  String toString() => text;
-}
+import 'ablage.dart';
+
 
 /// Kleiner FTP-Client (passiver Modus, Binärübertragung). Reicht für das
 /// Ablegen und Holen der verschlüsselten Arrivo-Pakete auf dem NAS.
-class Ftp {
+class Ftp implements Ablage {
   Ftp._(this._host, this._s, this._zeilen);
   final String _host;
   final Socket _s;
@@ -26,7 +21,7 @@ class Ftp {
     try {
       s = await Socket.connect(host, port, timeout: zeit);
     } on SocketException {
-      throw FtpFehler('NAS nicht erreichbar');
+      throw AblageFehler('NAS nicht erreichbar', kennung: 'nicht_erreichbar');
     }
     final f = Ftp._(host, s, StreamIterator(utf8.decoder.bind(s).transform(const LineSplitter())));
     try {
@@ -34,7 +29,7 @@ class Ftp {
       final u = await f._befehl('USER $benutzer', [230, 331]);
       if (u.$1 == 331) {
         final p = await f._befehl('PASS $passwort', [230, 530]);
-        if (p.$1 == 530) throw FtpFehler('Benutzer oder Passwort falsch', anmeldung: true);
+        if (p.$1 == 530) throw AblageFehler('Benutzer oder Passwort falsch', kennung: 'anmeldung');
       }
       await f._befehl('TYPE I', [200]);
       return f;
@@ -45,19 +40,19 @@ class Ftp {
   }
 
   Future<(int, String)> _antwort(List<int> ok) async {
-    if (!await _zeilen.moveNext().timeout(_zeit)) throw FtpFehler('Verbindung abgebrochen');
+    if (!await _zeilen.moveNext().timeout(_zeit)) throw AblageFehler('Verbindung abgebrochen');
     var z = _zeilen.current;
     final code = int.tryParse(z.length >= 3 ? z.substring(0, 3) : '') ?? 0;
     final text = StringBuffer(z);
     if (z.length > 3 && z[3] == '-') {
       // mehrzeilige Antwort bis "123 "
       do {
-        if (!await _zeilen.moveNext().timeout(_zeit)) throw FtpFehler('Verbindung abgebrochen');
+        if (!await _zeilen.moveNext().timeout(_zeit)) throw AblageFehler('Verbindung abgebrochen');
         z = _zeilen.current;
         text.writeln(z);
       } while (!z.startsWith('$code '));
     }
-    if (!ok.contains(code)) throw FtpFehler('NAS meldet: $text');
+    if (!ok.contains(code)) throw AblageFehler('NAS meldet: $text');
     return (code, text.toString());
   }
 
@@ -71,18 +66,19 @@ class Ftp {
   Future<Socket> _daten() async {
     final (_, t) = await _befehl('PASV', [227]);
     final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(t);
-    if (m == null) throw FtpFehler('Unerwartete Antwort auf PASV');
+    if (m == null) throw AblageFehler('Unerwartete Antwort auf PASV');
     final port = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
     return Socket.connect(_host, port, timeout: _zeit);
   }
 
+  @override
   Future<void> ordnerAnlegen(String pfad) async {
     final teile = pfad.split('/').where((t) => t.isNotEmpty).toList();
     for (var i = 1; i <= teile.length; i++) {
       final p = '/${teile.sublist(0, i).join('/')}';
       try {
         await _befehl('MKD $p', [257]);
-      } on FtpFehler {
+      } on AblageFehler {
         // gibt es schon (oder ist eine Freigabe) – prüfen, ob man hinein kann
         await _befehl('CWD $p', [250]);
       }
@@ -91,11 +87,12 @@ class Ftp {
   }
 
   /// Dateinamen in einem Ordner (ohne Pfad).
+  @override
   Future<List<String>> liste(String pfad) async {
     final d = await _daten();
     try {
       await _befehl('NLST $pfad', [125, 150]);
-    } on FtpFehler {
+    } on AblageFehler {
       d.destroy();
       return []; // leerer Ordner: manche Server melden dann einen Fehler
     }
@@ -110,6 +107,7 @@ class Ftp {
         .toList();
   }
 
+  @override
   Future<Uint8List> holen(String pfad) async {
     final d = await _daten();
     try {
@@ -126,6 +124,7 @@ class Ftp {
 
   /// Legt die Datei erst unter einem Zwischennamen ab und benennt sie dann um,
   /// damit andere Handys nie eine halbe Datei lesen.
+  @override
   Future<void> ablegen(String pfad, List<int> daten) async {
     final tmp = '$pfad.tmp';
     final d = await _daten();
@@ -143,14 +142,16 @@ class Ftp {
     await _befehl('RNTO $pfad', [250]);
   }
 
+  @override
   Future<void> loeschen(String pfad) async {
     try {
       await _befehl('DELE $pfad', [250]);
-    } on FtpFehler {
+    } on AblageFehler {
       // schon weg
     }
   }
 
+  @override
   Future<void> trennen() async {
     try {
       _s.write('QUIT\r\n');

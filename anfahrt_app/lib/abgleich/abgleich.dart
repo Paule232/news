@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../model.dart';
 import 'abgleicher.dart';
-import 'ftp.dart';
+import 'ablage.dart';
 
 /// Automatischer Abgleich mit dem NAS. Läuft nur, wenn das NAS erreichbar ist;
 /// sonst arbeitet die App einfach weiter und versucht es später noch einmal.
@@ -51,10 +51,11 @@ class Abgleich extends ChangeNotifier {
         benutzer: j['u'] as String,
         passwort: j['p'] as String,
         ordner: j['d'] as String,
-        port: (j['port'] ?? 21) as int,
+        art: (j['art'] ?? 'smb') as String,
+        port: j['port'] as int?,
       );
 
-  static Map<String, dynamic> _zugangJson(Zugang z) => {'h': z.host, 'u': z.benutzer, 'p': z.passwort, 'd': z.ordner, if (z.port != 21) 'port': z.port};
+  static Map<String, dynamic> _zugangJson(Zugang z) => {'h': z.host, 'u': z.benutzer, 'p': z.passwort, 'd': z.ordner, 'art': z.art, if (z.port != z.standardPort) 'port': z.port};
 
   /// Inhalt des QR-Codes für ein weiteres Handy (Zugang + Teamschlüssel).
   String qrInhalt() => jsonEncode({'arrivo': 1, ..._zugangJson(zugang!), 'k': base64Encode(_schluessel!)});
@@ -128,7 +129,7 @@ class Abgleich extends ChangeNotifier {
       zuletzt = DateTime.now();
       meldung = e.toString();
       fehler = false;
-    } on FtpFehler catch (f) {
+    } on AblageFehler catch (f) {
       meldung = f.text;
       fehler = true;
     } on SchluesselFalsch catch (f) {

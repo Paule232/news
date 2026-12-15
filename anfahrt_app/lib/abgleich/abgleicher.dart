@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import '../model.dart';
-import 'ftp.dart';
+import 'ablage.dart';
 
 class SchluesselFalsch implements Exception {
   @override
@@ -39,11 +39,18 @@ class Krypto {
 }
 
 class Zugang {
-  const Zugang({required this.host, required this.benutzer, required this.passwort, required this.ordner, this.port = 21});
-  final String host, benutzer, passwort, ordner;
-  final int port;
+  const Zugang({required this.host, required this.benutzer, required this.passwort, required this.ordner, this.art = 'smb', int? port})
+      : port = port ?? (art == 'ftp' ? 21 : 445);
+  final String host, benutzer, passwort;
 
-  String get basis => '/${ordner.split('/').where((t) => t.isNotEmpty).join('/')}/arrivo';
+  /// Bei SMB der Name der Freigabe, bei FTP der Ordner ab der Wurzel.
+  final String ordner;
+  final String art; // 'smb' oder 'ftp'
+  final int port;
+  int get standardPort => art == 'ftp' ? 21 : 445;
+
+  /// Arbeitsordner von Arrivo, bei SMB innerhalb der Freigabe.
+  String get basis => art == 'ftp' ? '/${ordner.split('/').where((t) => t.isNotEmpty).join('/')}/arrivo' : 'arrivo';
 }
 
 class Ergebnis {
@@ -67,7 +74,7 @@ class Abgleicher {
 
   /// Prüft Zugang und Schlüssel, ohne etwas zu verändern (außer Ordner anlegen).
   Future<void> pruefen() async {
-    final ftp = await Ftp.verbinden(zugang.host, zugang.benutzer, zugang.passwort, port: zugang.port);
+    final ftp = await Ablage.oeffnen(zugang);
     try {
       await ftp.ordnerAnlegen('${zugang.basis}/k');
       await ftp.ordnerAnlegen('${zugang.basis}/f');
@@ -86,7 +93,7 @@ class Abgleicher {
 
   Future<Ergebnis> abgleichen() async {
     final e = Ergebnis();
-    final ftp = await Ftp.verbinden(zugang.host, zugang.benutzer, zugang.passwort, port: zugang.port);
+    final ftp = await Ablage.oeffnen(zugang);
     try {
       final kDir = '${zugang.basis}/k', fDir = '${zugang.basis}/f';
       await ftp.ordnerAnlegen(kDir);

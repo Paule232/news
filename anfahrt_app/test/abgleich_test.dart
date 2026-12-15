@@ -6,12 +6,13 @@ library;
 import 'dart:io';
 
 import 'package:anfahrt/abgleich/abgleicher.dart';
+import 'package:anfahrt/abgleich/ablage.dart';
 import 'package:anfahrt/abgleich/ftp.dart';
 import 'package:anfahrt/model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const zugang = Zugang(host: '127.0.0.1', port: 2121, benutzer: 'arrivo', passwort: 'geheim', ordner: 'Arrivo');
+  const zugang = Zugang(host: '127.0.0.1', port: 2121, benutzer: 'arrivo', passwort: 'geheim', ordner: 'Arrivo', art: 'ftp');
   final schluessel = Krypto.neuerSchluessel();
   late Store a, b;
 
@@ -87,9 +88,9 @@ void main() {
   });
 
   test('Falsches Passwort und nicht erreichbares NAS', () async {
-    await expectLater(Ftp.verbinden('127.0.0.1', 'arrivo', 'falsch', port: 2121), throwsA(isA<FtpFehler>().having((f) => f.anmeldung, 'anmeldung', true)));
+    await expectLater(Ftp.verbinden('127.0.0.1', 'arrivo', 'falsch', port: 2121), throwsA(isA<AblageFehler>().having((f) => f.kennung, 'kennung', 'anmeldung')));
     final t = Stopwatch()..start();
-    await expectLater(Ftp.verbinden('127.0.0.1', 'arrivo', 'geheim', port: 2199), throwsA(isA<FtpFehler>()));
+    await expectLater(Ftp.verbinden('127.0.0.1', 'arrivo', 'geheim', port: 2199), throwsA(isA<AblageFehler>().having((f) => f.kennung, 'kennung', 'nicht_erreichbar')));
     expect(t.elapsed.inSeconds, lessThan(5));
   });
 }

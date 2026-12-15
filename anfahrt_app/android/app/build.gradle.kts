@@ -29,6 +29,12 @@ android {
         versionName = flutter.versionName
     }
 
+    packaging {
+        resources {
+            excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST")
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -46,4 +52,10 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // SMB-Zugriff auf das NAS (Abgleich)
+    implementation("com.hierynomus:smbj:0.14.0")
+    testImplementation("junit:junit:4.13.2")
 }

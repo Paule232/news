@@ -4,7 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../abgleich/abgleich.dart';
 import '../abgleich/abgleicher.dart';
-import '../abgleich/ftp.dart';
+import '../abgleich/ablage.dart';
 import '../main.dart';
 import 'sperre.dart';
 
@@ -24,7 +24,7 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
   final host = TextEditingController();
   final benutzer = TextEditingController(text: 'arrivo');
   final passwort = TextEditingController();
-  final ordner = TextEditingController(text: 'Arrivo');
+  final ordner = TextEditingController(text: 'arrivo');
   bool pwSichtbar = false;
 
   @override
@@ -36,9 +36,11 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
   }
 
   String _text(Object f) => switch (f) {
-        FtpFehler(anmeldung: true) => 'Benutzer oder Passwort falsch.',
-        FtpFehler(text: 'NAS nicht erreichbar') => 'Das NAS ist nicht erreichbar. Bist du im Heim-WLAN und stimmt die Adresse?',
-        FtpFehler(:final text) => text.contains('550') ? 'Der Ordner „${ordner.text.trim()}“ fehlt auf dem NAS oder der Benutzer darf dort nicht schreiben.\n($text)' : text,
+        AblageFehler(kennung: 'anmeldung') => 'Benutzer oder Passwort falsch.',
+        AblageFehler(kennung: 'nicht_erreichbar') => 'Das NAS ist nicht erreichbar. Bist du im Heim-WLAN und stimmt die Adresse?',
+        AblageFehler(kennung: 'freigabe') => 'Die Freigabe „${ordner.text.trim()}“ gibt es auf dem NAS nicht. Groß- und Kleinschreibung beachten.',
+        AblageFehler(kennung: 'rechte') => 'Der Benutzer darf in der Freigabe „${ordner.text.trim()}“ nicht schreiben. Auf dem NAS bei der Freigabe Lese-/Schreibzugriff geben.',
+        AblageFehler(:final text) => text,
         SchluesselFalsch() => 'Auf dem NAS liegen schon Arrivo-Daten mit einem anderen Schlüssel. Übernimm den Schlüssel per QR-Code vom ersten Handy.',
         _ => 'Fehler: $f',
       };
@@ -185,11 +187,11 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
     return [
       const Text('NAS-Zugang', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
-      const Text('FTP muss auf dem NAS eingeschaltet sein. Am besten mit einem eigenen Benutzer, der nur den Arrivo-Ordner sieht.'),
+      const Text('Am besten mit einem eigenen Benutzer, der nur die Arrivo-Freigabe sieht und dort lesen und schreiben darf.'),
       feld(host, 'Adresse des NAS', hint: 'z. B. 192.168.178.62', typ: TextInputType.url),
       feld(benutzer, 'Benutzer'),
       feld(passwort, 'Passwort', geheim: true),
-      feld(ordner, 'Freigabe (Ordner)', hint: 'z. B. Arrivo'),
+      feld(ordner, 'Freigabe', hint: 'z. B. arrivo'),
       const SizedBox(height: 20),
       FilledButton.icon(
         onPressed: arbeitet
@@ -200,7 +202,7 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
                   setState(() => fehlerText = 'Bitte Adresse, Benutzer und Ordner ausfüllen.');
                   return;
                 }
-                final (adr, port) = h.contains(':') ? (h.split(':').first, int.tryParse(h.split(':').last) ?? 21) : (h, 21);
+                final (adr, port) = h.contains(':') ? (h.split(':').first, int.tryParse(h.split(':').last)) : (h, null);
                 _einrichten(
                   Zugang(host: adr, port: port, benutzer: benutzer.text.trim(), passwort: passwort.text, ordner: ordner.text.trim()),
                   Abgleich.neuerSchluessel(),
@@ -262,7 +264,7 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.dns),
         title: const Text('NAS'),
-        subtitle: Text('${z.benutzer} @ ${z.host}${z.port != 21 ? ':${z.port}' : ''} · Ordner ${z.ordner}'),
+        subtitle: Text('${z.benutzer} @ ${z.host}${z.port != z.standardPort ? ':${z.port}' : ''} · Freigabe ${z.ordner} (${z.art.toUpperCase()})'),
       ),
       ListTile(
         contentPadding: EdgeInsets.zero,
