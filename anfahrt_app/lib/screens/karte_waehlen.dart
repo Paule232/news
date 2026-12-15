@@ -23,6 +23,7 @@ class _KarteWaehlenScreenState extends State<KarteWaehlenScreen> {
   List<Treffer> treffer = [];
   bool sucht = false;
   String? meldung;
+  KartenArt art = KartenArt.satellit;
 
   @override
   void initState() {
@@ -87,7 +88,13 @@ class _KarteWaehlenScreenState extends State<KarteWaehlenScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.titel)),
-      body: Stack(children: [
+      body: ListenableBuilder(listenable: strassenServer, builder: (context, _) => _inhalt(context)),
+    );
+  }
+
+  Widget _inhalt(BuildContext context) {
+    final unten = MediaQuery.paddingOf(context).bottom;
+    return Stack(children: [
         FlutterMap(
           mapController: map,
           options: MapOptions(
@@ -96,7 +103,7 @@ class _KarteWaehlenScreenState extends State<KarteWaehlenScreen> {
             maxZoom: 20,
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
           ),
-          children: [osmKacheln, osmHinweis],
+          children: kartenEbenen(art),
         ),
         // Pin in der Mitte, Spitze genau auf dem Mittelpunkt
         IgnorePointer(
@@ -142,22 +149,29 @@ class _KarteWaehlenScreenState extends State<KarteWaehlenScreen> {
         ),
         Positioned(
           right: 12,
-          bottom: 100,
-          child: FloatingActionButton(heroTag: 'ich', onPressed: _ich, tooltip: 'Mein Standort', child: const Icon(Icons.my_location)),
+          bottom: unten + 96,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            KartenArtKnopf(art: art, onWechsel: (a) => setState(() => art = a)),
+            const SizedBox(height: 12),
+            FloatingActionButton(heroTag: 'ich', onPressed: _ich, tooltip: 'Mein Standort', child: const Icon(Icons.my_location)),
+          ]),
         ),
         Positioned(
           left: 16,
           right: 16,
-          bottom: 24,
+          bottom: unten + 16,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Align(alignment: Alignment.centerLeft, child: KartenHinweis(art: art)),
+            const SizedBox(height: 6),
+            const KartenFehlerAnzeige(),
+            const SizedBox(height: 6),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: widget.farbe),
+              style: FilledButton.styleFrom(backgroundColor: widget.farbe, foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(context, map.camera.center),
               child: const Text('Diese Stelle übernehmen'),
             ),
           ]),
         ),
-      ]),
-    );
+      ]);
   }
 }

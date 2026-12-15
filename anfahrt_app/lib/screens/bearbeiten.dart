@@ -188,7 +188,7 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
           title: Text(widget.original == null ? 'Neuer Klient' : 'Bearbeiten'),
           actions: [TextButton(onPressed: _speichern, child: const Text('Speichern', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)))],
         ),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+        body: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 40 + MediaQuery.paddingOf(context).bottom), children: [
           Row(children: [
             Expanded(child: feld('kz', 'Kürzel', hint: 'z. B. M-14')),
             const SizedBox(width: 10),

@@ -35,7 +35,7 @@ class _ListeScreenState extends State<ListeScreen> {
           body: store.klienten.isEmpty
               ? const _Leer()
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 96 + MediaQuery.paddingOf(context).bottom),
                   children: [
                     TextField(
                       decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Suchen: Kürzel, Name, Straße'),

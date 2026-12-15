@@ -49,6 +49,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   bool kartBereit = false;
   String? fehler;
   bool codeSichtbar = false;
+  KartenArt art = KartenArt.strasse;
 
   @override
   void initState() {
@@ -243,6 +244,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
       ziel = k.ein;
       route = null;
       folgen = true;
+      art = KartenArt.satellit; // zu Fuß sieht man Häuser und Wege besser
     });
     if (ansage) {
       _sag('Parkplatz erreicht. Jetzt zu Fuß zum Eingang, etwa ${strecke(meter(pos!, k.ein!)).replaceAll(' m', ' Meter')}. ${k.weg}');
@@ -279,7 +281,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final drehung = kartBereit ? map.camera.rotation : 0.0;
 
     return Scaffold(
-      body: Stack(children: [
+      body: ListenableBuilder(listenable: strassenServer, builder: (context, _) => Stack(children: [
         FlutterMap(
           mapController: map,
           options: MapOptions(
@@ -295,7 +297,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             },
           ),
           children: [
-            osmKacheln,
+            ...kartenEbenen(art),
             if (k.park != null && k.ein != null)
               PolylineLayer(polylines: [
                 Polyline(points: [k.park!, k.ein!], strokeWidth: 4, color: orange, pattern: const StrokePattern.dotted()),
@@ -334,10 +336,18 @@ class _NavigationScreenState extends State<NavigationScreen> {
                   ),
                 ),
             ]),
-            osmHinweis,
           ],
         ),
-        SafeArea(child: Padding(padding: const EdgeInsets.all(10), child: _oben())),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _oben(),
+              const SizedBox(height: 8),
+              const KartenFehlerAnzeige(),
+            ]),
+          ),
+        ),
         Align(alignment: Alignment.bottomCenter, child: _unten()),
         if (!folgen && pos != null)
           Positioned(
@@ -353,7 +363,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
               label: const Text('Zentrieren'),
             ),
           ),
-      ]),
+      ])),
     );
   }
 
@@ -449,6 +459,15 @@ class _NavigationScreenState extends State<NavigationScreen> {
         icon: Icon(stumm ? Icons.volume_off : Icons.volume_up),
       ),
       const SizedBox(width: 6),
+      IconButton.filledTonal(
+        tooltip: art == KartenArt.satellit ? 'Straßenkarte' : 'Satellit',
+        onPressed: () => setState(() {
+          kartenFehler.value = null;
+          art = art == KartenArt.satellit ? KartenArt.strasse : KartenArt.satellit;
+        }),
+        icon: Icon(art == KartenArt.satellit ? Icons.map : Icons.satellite_alt),
+      ),
+      const SizedBox(width: 6),
       Expanded(child: _restInfo()),
       FilledButton(
         style: FilledButton.styleFrom(backgroundColor: cs.error, minimumSize: const Size(48, 48)),
@@ -525,6 +544,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 ]),
               ),
             steuerung,
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(kartenQuelle(art), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+            ),
           ]),
         ),
       ),
