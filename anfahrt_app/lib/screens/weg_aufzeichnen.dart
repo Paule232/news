@@ -81,7 +81,7 @@ class _WegAufzeichnenScreenState extends State<WegAufzeichnenScreen> {
       setState(() => fehler = f);
       return;
     }
-    _sub = positionen(titel: 'Weg wird aufgezeichnet', text: 'Anfahrtskarte zeichnet den Weg zu ${widget.titel} auf').listen(
+    _sub = positionen(titel: 'Weg wird aufgezeichnet', text: 'Arrivo zeichnet den Weg zu ${widget.titel} auf').listen(
       (p) {
         final neu = LatLng(p.latitude, p.longitude);
         setState(() {

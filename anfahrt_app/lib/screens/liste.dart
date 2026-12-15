@@ -4,6 +4,8 @@ import '../main.dart';
 import '../model.dart';
 import 'bearbeiten.dart';
 import 'detail.dart';
+import 'sperre.dart';
+import '../sicherheit.dart';
 
 class ListeScreen extends StatefulWidget {
   const ListeScreen({super.key});
@@ -26,33 +28,78 @@ class _ListeScreenState extends State<ListeScreen> {
           return passt && (ql.isEmpty || '${k.kz} ${k.name} ${k.adr}'.toLowerCase().contains(ql));
         }).toList();
         return Scaffold(
-          appBar: AppBar(title: const Text('Anfahrtskarte', style: TextStyle(fontWeight: FontWeight.w800))),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BearbeitenScreen())),
             icon: const Icon(Icons.add),
             label: const Text('Neuer Klient'),
           ),
-          body: store.klienten.isEmpty
-              ? const _Leer()
-              : ListView(
-                  padding: EdgeInsets.fromLTRB(16, 4, 16, 96 + MediaQuery.paddingOf(context).bottom),
-                  children: [
-                    TextField(
-                      decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Suchen: Kürzel, Name, Straße'),
-                      onChanged: (v) => setState(() => q = v),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, children: [
-                      for (final (k, l) in [('alle', 'Alle'), ('neu', 'Neu'), ('offen', 'Unvollständig')])
-                        ChoiceChip(label: Text(l), selected: filter == k, onSelected: (_) => setState(() => filter = k)),
-                    ]),
-                    const SizedBox(height: 4),
-                    if (liste.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nichts gefunden.')),
-                    for (final k in liste) _Zeile(k),
-                  ],
-                ),
+          body: CustomScrollView(slivers: [
+            const _Kopf(),
+            if (store.klienten.isEmpty)
+              const SliverToBoxAdapter(child: _Leer())
+            else
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
+                sliver: SliverList.list(children: [
+                  TextField(
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Suchen: Kürzel, Name, Straße'),
+                    onChanged: (v) => setState(() => q = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, children: [
+                    for (final (k, l) in [('alle', 'Alle'), ('neu', 'Neu'), ('offen', 'Unvollständig')])
+                      ChoiceChip(label: Text(l), selected: filter == k, onSelected: (_) => setState(() => filter = k)),
+                  ]),
+                  const SizedBox(height: 4),
+                  if (liste.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nichts gefunden.')),
+                  for (final k in liste) _Zeile(k),
+                ]),
+              ),
+          ]),
         );
       },
+    );
+  }
+}
+
+/// Kopfbereich mit dem Abendbild und dem Arrivo-Logo.
+class _Kopf extends StatelessWidget {
+  const _Kopf();
+  @override
+  Widget build(BuildContext context) {
+    return SliverAppBar(
+      pinned: true,
+      expandedHeight: 240,
+      backgroundColor: nachtblau,
+      foregroundColor: Colors.white,
+      actions: [
+        IconButton(
+          tooltip: 'Einstellungen',
+          icon: const Icon(Icons.settings),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EinstellungenScreen())),
+        ),
+      ],
+      flexibleSpace: FlexibleSpaceBar(
+        titlePadding: const EdgeInsetsDirectional.only(start: 16, bottom: 14),
+        title: Row(mainAxisSize: MainAxisSize.min, children: [
+          Image.asset('assets/bilder/logo.png', width: 30, height: 30),
+          const SizedBox(width: 8),
+          const Text('Arrivo', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white, fontSize: 22)),
+        ]),
+        background: Stack(fit: StackFit.expand, children: [
+          Image.asset('assets/bilder/hintergrund.jpg', fit: BoxFit.cover, alignment: const Alignment(0.35, 0.5)),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x660B2C79), Colors.transparent, Color(0xAA06143A)],
+                stops: [0, .45, 1],
+              ),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -142,8 +189,8 @@ class _Leer extends StatelessWidget {
             ),
           ]),
         );
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      const Text('Nie wieder suchen', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, height: 1.1)),
+    return Padding(padding: const EdgeInsets.all(24), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(Sicherheit.name.isNotEmpty ? 'Hallo ${Sicherheit.name}, los geht’s.' : 'Bis vor die Tür.', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, height: 1.1)),
       const SizedBox(height: 8),
       Text('Beim ersten Besuch einmal festhalten, wo man parkt und wie man reinkommt. Beim nächsten Mal führt dich die App bis vor die Tür.',
           style: TextStyle(fontSize: 16, color: cs.onSurfaceVariant)),
@@ -155,6 +202,6 @@ class _Leer extends StatelessWidget {
       const SizedBox(height: 8),
       Text('Alle Daten bleiben nur auf diesem Handy. Bitte nur Kürzel statt voller Namen eintragen.',
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-    ]);
+    ]));
   }
 }

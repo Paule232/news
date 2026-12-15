@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: system splash with the Arrivo logo on deep blue -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/arrivo_blau</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_fg</item>
+        <item name="android:windowBackground">@color/arrivo_blau</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/arrivo_blau</item>
+    </style>
+</resources>

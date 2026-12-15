@@ -1,20 +1,23 @@
 name: anfahrt
 description: "A new Flutter project."
 publish_to: 'none'
-version: 0.4.0+5
+version: 0.5.0+6
 
 environment:
   sdk: ^3.14.3
 
 dependencies:
+  crypto: ^3.0.8
   flutter:
     sdk: flutter
   flutter_map: ^8.4.0
+  flutter_secure_storage: ^11.2.0
   flutter_tts: ^4.2.5
   geolocator: ^14.0.1
   http: ^1.7.0
   image_picker: ^1.2.4
   latlong2: ^0.10.1
+  local_auth: ^3.0.3
   material_ui: ^1.1.0
   path_provider: ^2.1.6
   url_launcher: ^6.3.3
@@ -27,3 +30,14 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/bilder/
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-400.ttf
+        - asset: assets/fonts/Outfit-600.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit-800.ttf
+          weight: 800

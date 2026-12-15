@@ -11,7 +11,7 @@ Future<String?> standortErlauben() async {
   if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
   if (p == LocationPermission.denied) return 'Ohne Standort-Erlaubnis geht das leider nicht.';
   if (p == LocationPermission.deniedForever) {
-    return 'Standort ist für die App gesperrt. Bitte in den Android-Einstellungen unter Apps › Anfahrtskarte › Berechtigungen erlauben.';
+    return 'Standort ist für die App gesperrt. Bitte in den Android-Einstellungen unter Apps › Arrivo › Berechtigungen erlauben.';
   }
   return null;
 }

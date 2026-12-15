@@ -213,6 +213,16 @@ class Store extends ChangeNotifier {
     await _schreiben();
   }
 
+  /// Alle Klienten und Fotos löschen (App zurücksetzen).
+  Future<void> allesLoeschen() async {
+    klienten.clear();
+    try {
+      await Directory('${_dir.path}/fotos').delete(recursive: true);
+    } catch (_) {}
+    await Directory('${_dir.path}/fotos').create(recursive: true);
+    await _schreiben();
+  }
+
   Future<void> _aufraeumen(Klient alt, Klient neu) async {
     final bleibt = neu.fotos.map((f) => f.datei).toSet();
     for (final f in alt.fotos) {

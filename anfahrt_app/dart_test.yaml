@@ -1,0 +1,3 @@
+tags:
+  bild:
+    skip: "Nur zur Sichtkontrolle: flutter test --run-skipped --update-goldens test/start_bild_test.dart"
