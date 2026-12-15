@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'abgleich/abgleich.dart';
+
 import 'model.dart';
 import 'screens/sperre.dart';
 import 'sicherheit.dart';
@@ -8,6 +10,7 @@ import 'tour.dart';
 
 late Store store;
 late TourStore touren;
+late Abgleich abgleich;
 final navKey = GlobalKey<NavigatorState>();
 
 const blau = Color(0xFF1F5FD6); // Parkplatz
@@ -18,6 +21,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   store = await Store.laden();
   touren = await TourStore.laden();
+  abgleich = Abgleich(store);
+  await abgleich.laden();
+  store.beiAenderung = abgleich.bald;
+  abgleich.bald(sofort: true);
   await Sicherheit.laden();
   runApp(const AnfahrtApp());
 }
@@ -50,6 +57,7 @@ class _AnfahrtAppState extends State<AnfahrtApp> with WidgetsBindingObserver {
     if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) {
       _weg ??= DateTime.now();
     } else if (s == AppLifecycleState.resumed) {
+      abgleich.bald(sofort: true);
       final w = _weg;
       _weg = null;
       if (w != null && !_gesperrt && Sicherheit.eingerichtet && Sicherheit.navigationen == 0 && DateTime.now().difference(w) > Sicherheit.sperrNach) {

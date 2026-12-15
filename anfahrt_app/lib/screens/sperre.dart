@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../main.dart';
 import '../sicherheit.dart';
+import 'abgleich.dart';
 import 'liste.dart';
 
 const _verlauf = BoxDecoration(
@@ -412,6 +413,7 @@ class _SperrScreenState extends State<SperrScreen> {
     await store.allesLoeschen();
     await Sicherheit.allesLoeschen();
     touren.allesLoeschen();
+    await abgleich.entfernen();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const EinrichtungScreen()), (_) => false);
   }
@@ -542,6 +544,7 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
     await store.allesLoeschen();
     await Sicherheit.allesLoeschen();
     touren.allesLoeschen();
+    await abgleich.entfernen();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const EinrichtungScreen()), (_) => false);
   }
@@ -564,6 +567,23 @@ class _EinstellungenScreenState extends State<EinstellungenScreen> {
           leading: Icon(Icons.lock_clock),
           title: Text('Automatische Sperre'),
           subtitle: Text('Nach 5 Minuten im Hintergrund'),
+        ),
+        const Divider(),
+        ListenableBuilder(
+          listenable: abgleich,
+          builder: (context, _) => ListTile(
+            leading: Icon(abgleich.eingerichtet ? (abgleich.fehler ? Icons.cloud_off : Icons.cloud_done) : Icons.sync_lock),
+            title: const Text('Abgleich mit NAS'),
+            subtitle: Text(!abgleich.eingerichtet
+                ? 'Klienten verschlüsselt zwischen Handys teilen'
+                : abgleich.fehler
+                    ? abgleich.meldung
+                    : abgleich.zuletzt != null
+                        ? 'Zuletzt um ${uhrzeit(abgleich.zuletzt!)}'
+                        : 'Eingerichtet'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AbgleichScreen())),
+          ),
         ),
         const Divider(),
         ListTile(

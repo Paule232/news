@@ -159,8 +159,15 @@ class Store extends ChangeNotifier {
   final Directory _dir;
   final List<Klient> klienten = [];
 
-  static Future<Store> laden() async {
-    final dir = await getApplicationDocumentsDirectory();
+  /// Gelöschte Klienten (id → Zeitpunkt), damit der Abgleich die Löschung weitergibt.
+  final Map<String, int> geloescht = {};
+
+  /// Wird nach jeder Änderung auf diesem Handy aufgerufen (für den Abgleich).
+  VoidCallback? beiAenderung;
+
+  static Future<Store> laden() async => ladenAus(await getApplicationDocumentsDirectory());
+
+  static Future<Store> ladenAus(Directory dir) async {
     final s = Store._(dir);
     await Directory('${dir.path}/fotos').create(recursive: true);
     final f = File('${dir.path}/klienten.json');
@@ -168,6 +175,7 @@ class Store extends ChangeNotifier {
       try {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         s.klienten.addAll(((j['klienten'] ?? []) as List).map((k) => Klient.fromJson(k as Map<String, dynamic>)));
+        ((j['geloescht'] ?? {}) as Map).forEach((k, v) => s.geloescht[k as String] = (v as num).toInt());
       } catch (_) {
         // Defekte Datei nicht überschreiben, sondern beiseitelegen.
         await f.copy('${dir.path}/klienten_defekt_${DateTime.now().millisecondsSinceEpoch}.json');
@@ -203,11 +211,51 @@ class Store extends ChangeNotifier {
     } else {
       klienten.insert(0, k);
     }
+    geloescht.remove(k.id);
     await _schreiben();
+    beiAenderung?.call();
   }
 
   Future<void> entfernen(Klient k) async {
     klienten.removeWhere((x) => x.id == k.id);
+    geloescht[k.id] = DateTime.now().millisecondsSinceEpoch;
+    await _schreiben();
+    beiAenderung?.call();
+  }
+
+  // ---- für den Abgleich: Änderungen von anderen Handys übernehmen
+
+  bool fotoDa(String datei) => File('${_dir.path}/fotos/$datei').existsSync();
+
+  Future<void> fotoSchreiben(String datei, List<int> daten) async {
+    final f = File('${_dir.path}/fotos/$datei');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsBytes(daten, flush: true);
+    await tmp.rename(f.path);
+  }
+
+  /// Klient vom NAS übernehmen, ohne das Änderungsdatum zu verändern.
+  Future<void> uebernehmen(Klient k) async {
+    final i = klienten.indexWhere((x) => x.id == k.id);
+    if (i >= 0) {
+      final alt = klienten[i];
+      klienten[i] = k;
+      await _aufraeumen(alt, k);
+    } else {
+      klienten.insert(0, k);
+    }
+    geloescht.remove(k.id);
+    await _schreiben();
+  }
+
+  /// Auf einem anderen Handy gelöscht.
+  Future<void> fernEntfernen(String id, int zeit) async {
+    final k = finde(id);
+    if (k != null) {
+      klienten.remove(k);
+      await fotosLoeschen(k);
+    }
+    geloescht[id] = zeit;
     await _schreiben();
   }
 
@@ -222,12 +270,15 @@ class Store extends ChangeNotifier {
 
   Future<void> wiederherstellen(Klient k, int index) async {
     klienten.insert(index.clamp(0, klienten.length), k);
+    geloescht.remove(k.id);
     await _schreiben();
+    beiAenderung?.call();
   }
 
   /// Alle Klienten und Fotos löschen (App zurücksetzen).
   Future<void> allesLoeschen() async {
     klienten.clear();
+    geloescht.clear();
     try {
       await Directory('${_dir.path}/fotos').delete(recursive: true);
     } catch (_) {}
@@ -246,10 +297,19 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> _schreiben() async {
+  Future<void> _warteschlange = Future.value();
+
+  /// Schreibt nacheinander, damit sich Abgleich und Bearbeiten nicht überholen.
+  Future<void> _schreiben() {
+    final fertig = _warteschlange.then((_) => _schreibenJetzt());
+    _warteschlange = fertig.catchError((_) {});
+    return fertig;
+  }
+
+  Future<void> _schreibenJetzt() async {
     final f = File('${_dir.path}/klienten.json');
     final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode({'version': 1, 'klienten': klienten.map((k) => k.toJson()).toList()}));
+    await tmp.writeAsString(jsonEncode({'version': 1, 'klienten': klienten.map((k) => k.toJson()).toList(), 'geloescht': geloescht}));
     await tmp.rename(f.path);
     notifyListeners();
   }

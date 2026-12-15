@@ -19,6 +19,7 @@ Alle Daten (Klienten, Fotos) bleiben nur im privaten Speicher der App auf dem Ha
   - Läuft weiter, wenn der Bildschirm aus ist (Benachrichtigung „Navigation läuft“)
 - Alternativ: mit Google Maps fahren
 - **Tourenplaner**: Patienten nach Ort auswählen und in der Reihenfolge antippen, per Griff verschieben, als Stammtour speichern. „Tour starten“ führt zum ersten Patienten; an der Tür bringt „Fertig – weiter“ zum nächsten, mit angesagter Ankunftszeit. Überspringen ist möglich. Während der Navigation sperrt sich die App nicht.
+- **Abgleich mit dem NAS**: Klienten und Fotos werden mit AES-256-GCM verschlüsselt per FTP auf dem NAS abgelegt (`<Freigabe>/arrivo/`) und automatisch auf andere Handys geholt: beim Öffnen, nach Änderungen und alle 5 Minuten, nur wenn das NAS erreichbar ist. Der Teamschlüssel wird per QR-Code übertragen. Bei gleichzeitigen Änderungen gewinnt die neuere. Test: `flutter test --run-skipped test/abgleich_test.dart` (mit FTP-Testserver auf Port 2121).
 
 ## Dienste
 
