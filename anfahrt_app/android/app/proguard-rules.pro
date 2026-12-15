@@ -7,3 +7,5 @@
 -dontwarn java.beans.**
 -dontwarn javax.naming.**
 -dontwarn org.ietf.jgss.**
+# WireGuard: native Bibliothek ruft Java-Methoden auf
+-keep class com.wireguard.** { *; }

@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../model.dart';
 import 'abgleicher.dart';
 import 'ablage.dart';
+import 'system.dart';
 
 /// Automatischer Abgleich mit dem NAS. Läuft nur, wenn das NAS erreichbar ist;
 /// sonst arbeitet die App einfach weiter und versucht es später noch einmal.
@@ -26,6 +29,16 @@ class Abgleich extends ChangeNotifier {
 
   bool get eingerichtet => zugang != null && _schluessel != null;
 
+  /// WireGuard-Konfiguration der FRITZ!Box für unterwegs (nur dieses Handy).
+  String? _vpn;
+  bool get vpnEingerichtet => _vpn != null;
+  bool zuletztUeberVpn = false;
+
+  String eigeneVersion = '';
+  String? updateVersion; // neuere Version auf dem NAS
+  String? _updateDatei;
+  bool updateLaedt = false;
+
   Timer? _bald, _regelmaessig;
   bool _nochmal = false;
 
@@ -34,6 +47,7 @@ class Abgleich extends ChangeNotifier {
       final z = await _s.read(key: 'ab_zugang');
       final k = await _s.read(key: 'ab_schluessel');
       an = await _s.read(key: 'ab_an') != '0';
+      _vpn = await _s.read(key: 'ab_vpn');
       if (z != null && k != null) {
         zugang = _zugangAus(jsonDecode(z) as Map<String, dynamic>);
         _schluessel = base64Decode(k);
@@ -42,6 +56,9 @@ class Abgleich extends ChangeNotifier {
       zugang = null;
       _schluessel = null;
     }
+    try {
+      eigeneVersion = await System.version();
+    } catch (_) {}
     _regelmaessig = Timer.periodic(const Duration(minutes: 5), (_) => bald(sofort: true));
     notifyListeners();
   }
@@ -101,8 +118,11 @@ class Abgleich extends ChangeNotifier {
   Future<void> entfernen() async {
     await _s.delete(key: 'ab_zugang');
     await _s.delete(key: 'ab_schluessel');
+    await _s.delete(key: 'ab_vpn');
     zugang = null;
     _schluessel = null;
+    _vpn = null;
+    updateVersion = null;
     zuletzt = null;
     meldung = '';
     fehler = false;
@@ -125,9 +145,13 @@ class Abgleich extends ChangeNotifier {
     laeuft = true;
     notifyListeners();
     try {
-      final e = await Abgleicher(store, zugang!, Krypto(_schluessel!)).abgleichen();
+      final e = await _mitVerbindung((a) async {
+        final e = await Abgleicher(store, zugang!, Krypto(_schluessel!)).abgleichen(a);
+        await _updateSuchen(a);
+        return e;
+      });
       zuletzt = DateTime.now();
-      meldung = e.toString();
+      meldung = '$e${zuletztUeberVpn ? ' (über VPN)' : ''}';
       fehler = false;
     } on AblageFehler catch (f) {
       meldung = f.text;
@@ -145,6 +169,129 @@ class Abgleich extends ChangeNotifier {
     if (_nochmal) {
       _nochmal = false;
       bald();
+    }
+  }
+
+  // ------------------------------------------------------------ Verbindung
+
+  static Future<bool> _erreichbar(Zugang z, {Duration zeit = const Duration(milliseconds: 1500)}) async {
+    try {
+      final s = await Socket.connect(z.host, z.port, timeout: zeit);
+      s.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Öffnet die Verbindung zum NAS: zu Hause direkt, unterwegs über den
+  /// WireGuard-Tunnel (der nur für Arrivo gilt und danach wieder schließt).
+  Future<T> _mitVerbindung<T>(Future<T> Function(Ablage a) arbeit) async {
+    final z = zugang!;
+    var tunnel = false;
+    zuletztUeberVpn = false;
+    if (!await _erreichbar(z) && _vpn != null) {
+      if (!await System.vpnErlaubt()) {
+        throw AblageFehler('Unterwegs-Zugang: Arrivo darf kein VPN öffnen. Unter Abgleich mit NAS erneut erlauben.', kennung: 'vpn_erlaubnis');
+      }
+      await System.vpnAn(_vpn!, z.host);
+      tunnel = true;
+      var da = false;
+      for (var i = 0; i < 12 && !da; i++) {
+        da = await _erreichbar(z, zeit: const Duration(seconds: 1));
+        if (!da) await Future.delayed(const Duration(milliseconds: 500));
+      }
+      if (!da) {
+        await System.vpnAus();
+        throw AblageFehler('NAS auch über VPN nicht erreichbar. Ist die FRITZ!Box online?', kennung: 'nicht_erreichbar');
+      }
+      zuletztUeberVpn = true;
+    }
+    try {
+      final a = await Ablage.oeffnen(z);
+      try {
+        return await arbeit(a);
+      } finally {
+        await a.trennen();
+      }
+    } finally {
+      if (tunnel) await System.vpnAus();
+    }
+  }
+
+  // ------------------------------------------------------------ Unterwegs (VPN)
+
+  /// Konfiguration aus dem QR-Code der FRITZ!Box übernehmen.
+  Future<void> vpnEinrichten(String konfig) async {
+    await System.vpnPruefen(konfig, zugang!.host);
+    if (!await System.vpnErlauben()) {
+      throw AblageFehler('Ohne diese Erlaubnis kann Arrivo unterwegs nicht abgleichen.', kennung: 'vpn_erlaubnis');
+    }
+    await _s.write(key: 'ab_vpn', value: konfig);
+    _vpn = konfig;
+    notifyListeners();
+  }
+
+  Future<void> vpnErneutErlauben() async {
+    await System.vpnErlauben();
+    notifyListeners();
+  }
+
+  Future<void> vpnEntfernen() async {
+    await _s.delete(key: 'ab_vpn');
+    _vpn = null;
+    notifyListeners();
+  }
+
+  /// Baut den Tunnel testweise auf, auch wenn das NAS direkt erreichbar ist.
+  Future<bool> vpnTesten() async {
+    if (_vpn == null) return false;
+    try {
+      await System.vpnAn(_vpn!, zugang!.host);
+      for (var i = 0; i < 12; i++) {
+        if (await _erreichbar(zugang!, zeit: const Duration(seconds: 1))) return true;
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      return false;
+    } finally {
+      await System.vpnAus();
+    }
+  }
+
+  // ------------------------------------------------------------ Updates
+
+  Future<void> _updateSuchen(Ablage a) async {
+    if (eigeneVersion.isEmpty) return;
+    String? beste, datei;
+    for (final n in await a.liste(zugang!.updateOrdner)) {
+      final v = versionAusDatei(n);
+      if (v == null) continue;
+      if (versionVergleichen(v, eigeneVersion) > 0 && (beste == null || versionVergleichen(v, beste) > 0)) {
+        beste = v;
+        datei = n;
+      }
+    }
+    updateVersion = beste;
+    _updateDatei = datei;
+  }
+
+  /// Lädt das Update vom NAS und übergibt es an Android zur Installation.
+  /// Gibt 'erlaubnis' zurück, wenn Android das Installieren erst erlauben muss.
+  Future<String> updateInstallieren() async {
+    if (_updateDatei == null) return 'ok';
+    updateLaedt = true;
+    notifyListeners();
+    try {
+      final daten = await _mitVerbindung((a) => a.holen('${zugang!.updateOrdner}/$_updateDatei'));
+      final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
+      if (await dir.exists()) await dir.delete(recursive: true);
+      await dir.create(recursive: true);
+      final f = File('${dir.path}/Arrivo-$updateVersion.apk');
+      await f.writeAsBytes(daten, flush: true);
+      return await System.apkInstallieren(f.path);
+    } finally {
+      updateLaedt = false;
+      notifyListeners();
     }
   }
 

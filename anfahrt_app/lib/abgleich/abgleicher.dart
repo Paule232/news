@@ -49,8 +49,13 @@ class Zugang {
   final int port;
   int get standardPort => art == 'ftp' ? 21 : 445;
 
+  String get _wurzel => art == 'ftp' ? '/${ordner.split('/').where((t) => t.isNotEmpty).join('/')}/' : '';
+
   /// Arbeitsordner von Arrivo, bei SMB innerhalb der Freigabe.
-  String get basis => art == 'ftp' ? '/${ordner.split('/').where((t) => t.isNotEmpty).join('/')}/arrivo' : 'arrivo';
+  String get basis => '${_wurzel}arrivo';
+
+  /// Hier legt man neue Versionen der App ab (z. B. \\NAS\arrivo\update).
+  String get updateOrdner => '${_wurzel}update';
 }
 
 class Ergebnis {
@@ -73,8 +78,8 @@ class Abgleicher {
   static int stand(Klient k) => k.geaendert.millisecondsSinceEpoch;
 
   /// Prüft Zugang und Schlüssel, ohne etwas zu verändern (außer Ordner anlegen).
-  Future<void> pruefen() async {
-    final ftp = await Ablage.oeffnen(zugang);
+  Future<void> pruefen([Ablage? offen]) async {
+    final ftp = offen ?? await Ablage.oeffnen(zugang);
     try {
       await ftp.ordnerAnlegen('${zugang.basis}/k');
       await ftp.ordnerAnlegen('${zugang.basis}/f');
@@ -87,13 +92,13 @@ class Abgleicher {
         await ftp.ablegen(probe, await krypto.zu(utf8.encode('arrivo')));
       }
     } finally {
-      await ftp.trennen();
+      if (offen == null) await ftp.trennen();
     }
   }
 
-  Future<Ergebnis> abgleichen() async {
+  Future<Ergebnis> abgleichen([Ablage? offen]) async {
     final e = Ergebnis();
-    final ftp = await Ablage.oeffnen(zugang);
+    final ftp = offen ?? await Ablage.oeffnen(zugang);
     try {
       final kDir = '${zugang.basis}/k', fDir = '${zugang.basis}/f';
       await ftp.ordnerAnlegen(kDir);
@@ -160,7 +165,7 @@ class Abgleicher {
       }
       return e;
     } finally {
-      await ftp.trennen();
+      if (offen == null) await ftp.trennen();
     }
   }
 }

@@ -40,6 +40,7 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
         AblageFehler(kennung: 'nicht_erreichbar') => 'Das NAS ist nicht erreichbar. Bist du im Heim-WLAN und stimmt die Adresse?',
         AblageFehler(kennung: 'freigabe') => 'Die Freigabe „${ordner.text.trim()}“ gibt es auf dem NAS nicht. Groß- und Kleinschreibung beachten.',
         AblageFehler(kennung: 'rechte') => 'Der Benutzer darf in der Freigabe „${ordner.text.trim()}“ nicht schreiben. Auf dem NAS bei der Freigabe Lese-/Schreibzugriff geben.',
+        AblageFehler(kennung: 'vpn_konfig') => 'Das war kein WireGuard-Code der FRITZ!Box.',
         AblageFehler(:final text) => text,
         SchluesselFalsch() => 'Auf dem NAS liegen schon Arrivo-Daten mit einem anderen Schlüssel. Übernimm den Schlüssel per QR-Code vom ersten Handy.',
         _ => 'Fehler: $f',
@@ -61,7 +62,8 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
   }
 
   Future<void> _scannen() async {
-    final roh = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const _ScanScreen()));
+    final roh = await Navigator.push<String>(
+        context, MaterialPageRoute(builder: (_) => const _ScanScreen(hinweis: 'Auf dem ersten Handy: Einstellungen → Abgleich mit NAS → „Weiteres Handy hinzufügen“')));
     if (roh == null) return;
     final r = Abgleich.qrLesen(roh);
     if (r == null) {
@@ -94,6 +96,70 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fertig'))],
       ),
     );
+  }
+
+  Future<void> _vpnScannen() async {
+    final roh = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const _ScanScreen(
+          hinweis: 'In der FRITZ!Box: Internet → Freigaben → VPN (WireGuard) → Verbindung hinzufügen → Einzelnes Gerät. Den angezeigten QR-Code hier scannen.',
+        ),
+      ),
+    );
+    if (roh == null) return;
+    setState(() {
+      arbeitet = true;
+      fehlerText = null;
+    });
+    try {
+      await abgleich.vpnEinrichten(roh);
+      final ok = await abgleich.vpnTesten();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ok ? 'Unterwegs-Zugang klappt: NAS über VPN erreicht.' : 'Gespeichert. Der Test über VPN hat das NAS aber nicht erreicht – später unterwegs nochmal testen.'),
+        ));
+      }
+    } catch (f) {
+      if (mounted) setState(() => fehlerText = _text(f));
+    } finally {
+      if (mounted) setState(() => arbeitet = false);
+    }
+  }
+
+  Future<void> _vpnTesten() async {
+    setState(() {
+      arbeitet = true;
+      fehlerText = null;
+    });
+    try {
+      final ok = await abgleich.vpnTesten();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ok ? 'Tunnel steht: NAS über VPN erreichbar.' : 'NAS über VPN nicht erreichbar. FRITZ!Box online? MyFRITZ!-Adresse eingerichtet?'),
+        ));
+      }
+    } catch (f) {
+      if (mounted) setState(() => fehlerText = _text(f));
+      if (f is AblageFehler && f.kennung == 'vpn_erlaubnis') await abgleich.vpnErneutErlauben();
+    } finally {
+      if (mounted) setState(() => arbeitet = false);
+    }
+  }
+
+  Future<void> _vpnEntfernen() async {
+    final ja = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unterwegs-Zugang entfernen?'),
+        content: const Text('Arrivo gleicht dann nur noch im Heim-WLAN ab. In der FRITZ!Box kannst du die Verbindung danach ebenfalls löschen.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Entfernen')),
+        ],
+      ),
+    );
+    if (ja == true) await abgleich.vpnEntfernen();
   }
 
   Future<void> _entfernen() async {
@@ -226,6 +292,7 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
                 ? 'Zuletzt um ${uhrzeit(abgleich.zuletzt!)} · ${abgleich.meldung}'
                 : abgleich.meldung;
     return [
+      const UpdateKarte(),
       Card(
         color: ok ? const Color(0xFF1D7A46) : const Color(0xFF8A2A12),
         child: Padding(
@@ -266,6 +333,27 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
         title: const Text('NAS'),
         subtitle: Text('${z.benutzer} @ ${z.host}${z.port != z.standardPort ? ':${z.port}' : ''} · Freigabe ${z.ordner} (${z.art.toUpperCase()})'),
       ),
+      const Divider(),
+      const Text('Unterwegs über Mobilfunk', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+      if (!abgleich.vpnEingerichtet)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.vpn_lock),
+          title: const Text('Unterwegs-Zugang einrichten'),
+          subtitle: const Text('QR-Code aus der FRITZ!Box scannen (WireGuard). Gilt nur für Arrivo und nur für das NAS.'),
+          trailing: arbeitet ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.chevron_right),
+          onTap: arbeitet ? null : _vpnScannen,
+        )
+      else
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.vpn_lock, color: Color(0xFF1D7A46)),
+          title: const Text('Unterwegs-Zugang eingerichtet'),
+          subtitle: const Text('Tippen zum Testen. Arrivo öffnet den Tunnel nur kurz zum Abgleichen.'),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Entfernen', onPressed: _vpnEntfernen),
+          onTap: arbeitet ? null : _vpnTesten,
+        ),
+      const Divider(),
       ListTile(
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.qr_code_2),
@@ -284,7 +372,8 @@ class _AbgleichScreenState extends State<AbgleichScreen> {
 }
 
 class _ScanScreen extends StatefulWidget {
-  const _ScanScreen();
+  const _ScanScreen({required this.hinweis});
+  final String hinweis;
   @override
   State<_ScanScreen> createState() => _ScanScreenState();
 }
@@ -305,19 +394,74 @@ class _ScanScreenState extends State<_ScanScreen> {
             Navigator.pop(context, v);
           },
         ),
-        const Align(
+        Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
-            padding: EdgeInsets.all(24),
+            padding: const EdgeInsets.all(24),
             child: Card(
               child: Padding(
-                padding: EdgeInsets.all(14),
-                child: Text('Auf dem ersten Handy: Einstellungen → Abgleich mit NAS → „Weiteres Handy hinzufügen“', textAlign: TextAlign.center),
+                padding: const EdgeInsets.all(14),
+                child: Text(widget.hinweis, textAlign: TextAlign.center),
               ),
             ),
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// Zeigt an, wenn auf dem NAS eine neuere Version von Arrivo liegt.
+class UpdateKarte extends StatelessWidget {
+  const UpdateKarte({super.key});
+
+  Future<void> _installieren(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final r = await abgleich.updateInstallieren();
+      if (r == 'erlaubnis') {
+        messenger.showSnackBar(const SnackBar(
+          duration: Duration(seconds: 8),
+          content: Text('Bitte im nächsten Fenster „Arrivo“ erlauben, Apps zu installieren. Danach nochmal auf „Installieren“ tippen.'),
+        ));
+      }
+    } catch (f) {
+      messenger.showSnackBar(SnackBar(content: Text('Update konnte nicht geladen werden: $f')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: abgleich,
+      builder: (context, _) {
+        final v = abgleich.updateVersion;
+        if (v == null) return const SizedBox.shrink();
+        return Card(
+          color: blau,
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(children: [
+              const Icon(Icons.system_update, color: Colors.white, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Update auf $v', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                  Text('Installiert: ${abgleich.eigeneVersion}', style: const TextStyle(color: Colors.white70)),
+                ]),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: blau, minimumSize: const Size(48, 44)),
+                onPressed: abgleich.updateLaedt ? null : () => _installieren(context),
+                child: abgleich.updateLaedt
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+                    : const Text('Installieren'),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }
