@@ -7,6 +7,7 @@ import '../main.dart';
 import '../model.dart';
 import '../standort.dart';
 import 'karte_waehlen.dart';
+import 'weg_aufzeichnen.dart';
 
 class BearbeitenScreen extends StatefulWidget {
   const BearbeitenScreen({super.key, this.original});
@@ -117,6 +118,41 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             '${m <= 15 ? 'auf etwa ${m.round()} m genau.' : 'aber nur auf etwa ${m.round()} m genau. Auf der Karte kannst du ihn nachschieben.'}'),
       ));
     }
+  }
+
+  void _fotoWeg(Foto f) {
+    d.fotos.remove(f);
+    if (neueFotos.remove(f.datei)) {
+      store.fotoDatei(f).delete().then((_) {}, onError: (_) {});
+    }
+  }
+
+  Future<void> _wegAufzeichnen() async {
+    final r = await Navigator.push<WegErgebnis>(
+      context,
+      MaterialPageRoute(builder: (_) => WegAufzeichnenScreen(titel: c['name']!.text.trim().isNotEmpty ? c['name']!.text.trim() : 'Klient', park: d.park)),
+    );
+    if (r == null || !mounted) return;
+    setState(() {
+      for (final alt in d.stationen) {
+        _fotoWeg(alt);
+      }
+      d.pfad = r.pfad;
+      for (final f in r.stationen) {
+        neueFotos.add(f.datei);
+        d.fotos.add(f);
+      }
+      if (r.park != null && d.park == null) d.park = r.park;
+      if (r.ein != null) d.ein = r.ein;
+      if (r.einFoto != null) {
+        neueFotos.add(r.einFoto!.datei);
+        d.fotos.insert(0, r.einFoto!);
+      }
+      geaendert = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Weg gespeichert: ${strecke(d.pfadLaenge)}, ${r.stationen.length} Fotostellen. Eingang ist gesetzt. Zum Schluss oben auf „Speichern“ tippen.'),
+    ));
   }
 
   Future<void> _karte(String welcher) async {
@@ -237,6 +273,17 @@ class _BearbeitenScreenState extends State<BearbeitenScreen> {
             }),
           ),
           feld('parkNote', 'Hinweis zum Parken', hint: 'z. B. Besucherparkplatz, nach 8 Uhr voll', zeilen: 2),
+          _WegKarte(
+            klient: d,
+            onAufzeichnen: _wegAufzeichnen,
+            onLoeschen: () => setState(() {
+              for (final f in d.stationen) {
+                _fotoWeg(f);
+              }
+              d.pfad = [];
+              geaendert = true;
+            }),
+          ),
           _PinKarte(
             titel: 'Eingang',
             farbe: orange,
@@ -415,6 +462,65 @@ class _PinKarte extends StatelessWidget {
           onPressed: onKarte,
           icon: const Icon(Icons.map),
           label: const Text('Auf der Karte setzen oder verschieben'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _WegKarte extends StatelessWidget {
+  const _WegKarte({required this.klient, required this.onAufzeichnen, required this.onLoeschen});
+  final Klient klient;
+  final VoidCallback onAufzeichnen, onLoeschen;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final da = klient.pfad.length >= 2;
+    final st = klient.stationen;
+    return Container(
+      margin: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: orange.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: orange, width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.directions_walk, color: orange),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Weg zur Tür', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+          if (da) IconButton(onPressed: onLoeschen, icon: const Icon(Icons.delete_outline), tooltip: 'Aufgezeichneten Weg löschen'),
+        ]),
+        Text(
+          da
+              ? 'Aufgezeichnet: ${strecke(klient.pfadLaenge)}, ${st.length} ${st.length == 1 ? 'Fotostelle' : 'Fotostellen'}'
+              : 'Vom Parkplatz zur Tür gehen und unterwegs Fotos machen. Beim nächsten Mal führt die App genau diesen Weg.',
+          style: TextStyle(color: da ? Colors.green.shade700 : cs.onSurfaceVariant, fontWeight: da ? FontWeight.w600 : FontWeight.w400),
+        ),
+        if (st.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 56,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final f in st)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.file(store.fotoDatei(f), width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168),
+                  ),
+                ),
+            ]),
+          ),
+        ],
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: orange, foregroundColor: Colors.white, minimumSize: const Size(48, 52)),
+          onPressed: onAufzeichnen,
+          icon: const Icon(Icons.fiber_manual_record),
+          label: Text(da ? 'Neu aufzeichnen' : 'Weg aufzeichnen'),
         ),
       ]),
     );

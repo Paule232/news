@@ -29,4 +29,13 @@ void main() {
     expect(a.entlang, closeTo(r.kum[1] / 2, 10));
     expect(r.schritte[1].text(Modus.auto), 'Links abbiegen');
   });
+
+  test('Aufgezeichneter Weg wird zur Fußroute', () {
+    final pfad = [const LatLng(51.0, 9.0), const LatLng(51.0003, 9.0), const LatLng(51.0003, 9.0004)];
+    final r = ausPfad(pfad);
+    expect(r.aufgezeichnet, isTrue);
+    expect(r.laenge, closeTo(33.4 + 28, 3));
+    final a = aufRoute(r, const LatLng(51.0003, 9.0002), 0);
+    expect(a.entlang, closeTo(33.4 + 14, 3));
+  });
 }

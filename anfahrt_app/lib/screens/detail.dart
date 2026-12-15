@@ -103,9 +103,14 @@ class _DetailScreenState extends State<DetailScreen> {
               hohl: true,
               zeichen: const Icon(Icons.directions_walk, color: orange),
               titel: 'Zu Fuß zum Eingang',
-              unter: abstand != null ? 'ca. ${strecke(abstand)}' : null,
-              text: k.weg.isEmpty ? 'Kein Weg beschrieben' : k.weg,
-              bild: k.fotoVom('Weg'),
+              unter: k.pfad.length >= 2
+                  ? 'Weg aufgezeichnet: ${strecke(k.pfadLaenge)}, ${k.stationen.length} ${k.stationen.length == 1 ? 'Fotostelle' : 'Fotostellen'}'
+                  : abstand != null
+                      ? 'ca. ${strecke(abstand)} Luftlinie, Weg noch nicht aufgezeichnet'
+                      : null,
+              text: k.weg.isEmpty && k.pfad.length < 2 ? 'Kein Weg beschrieben' : k.weg,
+              bild: k.stationen.isEmpty ? k.fotoVom('Weg') : null,
+              extra: k.stationen.isEmpty ? null : _stationen(context, k.stationen),
               gedimmt: k.weg.isEmpty,
               linie: true,
               gestrichelt: true,
@@ -134,6 +139,28 @@ class _DetailScreenState extends State<DetailScreen> {
       ]),
     );
   }
+
+  Widget _stationen(BuildContext context, List<Foto> st) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(children: [
+          for (final (i, f) in st.indexed)
+            InkWell(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: st, start: i))),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.file(store.fotoDatei(f), width: 84, height: 64, fit: BoxFit.cover, cacheWidth: 252,
+                        errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 64)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('${i + 1}. ${f.notiz.isNotEmpty ? f.notiz : 'Fotostelle'}', style: const TextStyle(fontSize: 15))),
+                ]),
+              ),
+            ),
+        ]),
+      );
 
   Widget? _fakten(Klient k) {
     final f = [('Klingel', k.klingel), ('Etage', k.etage), ('Aufzug', k.aufzug)].where((e) => e.$2.isNotEmpty).toList();
@@ -373,7 +400,8 @@ class FotoGross extends StatelessWidget {
               Positioned(
                 left: 16,
                 bottom: 24,
-                child: Text(f.typ, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                right: 16,
+                child: Text(f.notiz.isNotEmpty ? f.notiz : f.typ, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)])),
               ),
             ]),
         ],

@@ -34,3 +34,19 @@ Future<LatLng?> letzterStandort() async {
     return null;
   }
 }
+
+/// Laufende Positionen, auch wenn der Bildschirm aus ist oder die Kamera offen ist
+/// (Android zeigt dazu eine Benachrichtigung).
+Stream<Position> positionen({required String titel, required String text, int abstand = 2}) => Geolocator.getPositionStream(
+      locationSettings: AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: abstand,
+        intervalDuration: const Duration(seconds: 1),
+        foregroundNotificationConfig: ForegroundNotificationConfig(
+          notificationTitle: titel,
+          notificationText: text,
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      ),
+    );

@@ -9,20 +9,26 @@ import 'package:path_provider/path_provider.dart';
 const fotoTypen = ['Hausansicht', 'Eingang', 'Weg', 'Klingel', 'Parkplatz', 'Sonstiges'];
 
 class Foto {
-  Foto(this.datei, this.typ, {this.punkt});
+  Foto(this.datei, this.typ, {this.punkt, this.notiz = ''});
   final String datei; // Dateiname im Fotos-Ordner der App
   String typ;
   LatLng? punkt; // wo das Foto aufgenommen wurde, falls bekannt
+  String notiz; // z. B. "Hier links durch das Tor"
+
+  /// Fotostelle auf dem aufgezeichneten Weg?
+  bool get istStation => typ == 'Weg' && punkt != null;
 
   Map<String, dynamic> toJson() => {
         'datei': datei,
         'typ': typ,
         if (punkt != null) 'punkt': {'lat': punkt!.latitude, 'lng': punkt!.longitude},
+        if (notiz.isNotEmpty) 'notiz': notiz,
       };
   factory Foto.fromJson(Map<String, dynamic> j) => Foto(
         j['datei'] as String,
         (j['typ'] ?? 'Sonstiges') as String,
         punkt: j['punkt'] == null ? null : LatLng((j['punkt']['lat'] as num).toDouble(), (j['punkt']['lng'] as num).toDouble()),
+        notiz: (j['notiz'] ?? '') as String,
       );
 }
 
@@ -44,8 +50,10 @@ class Klient {
     this.code = '',
     this.hin = '',
     List<Foto>? fotos,
+    List<LatLng>? pfad,
     DateTime? geaendert,
   })  : fotos = fotos ?? [],
+        pfad = pfad ?? [],
         geaendert = geaendert ?? DateTime.now();
 
   final String id;
@@ -54,7 +62,19 @@ class Klient {
   LatLng? park, ein;
   String parkNote, weg, klingel, etage, aufzug, schl, code, hin;
   List<Foto> fotos;
+  List<LatLng> pfad; // aufgezeichneter Fußweg vom Parkplatz zur Tür
   DateTime geaendert;
+
+  /// Fotostellen des aufgezeichneten Wegs, in Aufnahme-Reihenfolge.
+  List<Foto> get stationen => fotos.where((f) => f.istStation).toList();
+
+  double get pfadLaenge {
+    var m = 0.0;
+    for (var i = 1; i < pfad.length; i++) {
+      m += const Distance().as(LengthUnit.Meter, pfad[i - 1], pfad[i]);
+    }
+    return m;
+  }
 
   String get titel => name.isNotEmpty ? name : kz;
 
@@ -94,6 +114,7 @@ class Klient {
         'code': code,
         'hin': hin,
         'fotos': fotos.map((f) => f.toJson()).toList(),
+        'pfad': [for (final p in pfad) [p.latitude, p.longitude]],
         'geaendert': geaendert.toIso8601String(),
       };
 
@@ -114,6 +135,7 @@ class Klient {
         code: (j['code'] ?? '') as String,
         hin: (j['hin'] ?? '') as String,
         fotos: ((j['fotos'] ?? []) as List).map((f) => Foto.fromJson(f as Map<String, dynamic>)).toList(),
+        pfad: [for (final p in (j['pfad'] ?? []) as List) LatLng(((p as List)[0] as num).toDouble(), (p[1] as num).toDouble())],
         geaendert: DateTime.tryParse((j['geaendert'] ?? '') as String),
       );
 }

@@ -8,11 +8,13 @@ Alle Daten (Klienten, Fotos) bleiben nur im privaten Speicher der App auf dem Ha
 
 - Klientenliste mit Suche und den Filtern „Neu“ und „Unvollständig“
 - Parkplatz und Eingang per GPS („Hier stehe ich“) oder auf der Karte setzen. Auf der Karte kann man nach einer Adresse suchen oder Koordinaten bzw. einen Google-Maps-Link einfügen.
+- „Hier stehe ich + Foto“: Punkt per GPS setzen und gleich die Stelle fotografieren
+- Weg vom Parkplatz zur Tür aufzeichnen, mit Fotostellen und kurzen Hinweisen („Hier links durch das Tor“)
 - Fotos mit der Kamera oder aus der Galerie, jeweils mit Art (Hausansicht, Weg, Eingang, Klingel …)
 - Klingel, Etage, Aufzug, Schlüssel, Code der Schlüsselbox (wird verdeckt angezeigt), Hinweise
 - Eigene Navigation:
   - Autofahrt zum Parkplatz mit Abbiegehinweisen, deutschen Sprachansagen, Ankunftszeit und Neuberechnung, wenn man abweicht
-  - Am Parkplatz Wechsel auf Fußweg zum Eingang, mit Fotos von Weg und Tür
+  - Am Parkplatz Wechsel auf Fußweg zum Eingang. Gibt es einen aufgezeichneten Weg, führt die App genau diesen entlang und zeigt an jeder Fotostelle das Foto mit Ansage.
   - Am Eingang: Klingel, Etage, Schlüssel und Code auf einen Blick
   - Läuft weiter, wenn der Bildschirm aus ist (Benachrichtigung „Navigation läuft“)
 - Alternativ: mit Google Maps fahren

@@ -198,11 +198,12 @@ class Schritt {
 }
 
 class Fahrweg {
-  Fahrweg(this.punkte, this.schritte, this.laenge, this.sekunden, this.modus);
+  Fahrweg(this.punkte, this.schritte, this.laenge, this.sekunden, this.modus, {this.aufgezeichnet = false});
   final List<LatLng> punkte;
   final List<Schritt> schritte;
   final double laenge, sekunden;
   final Modus modus;
+  final bool aufgezeichnet; // selbst gegangener Weg statt berechneter Route
 
   /// Kumulierte Strecke bis zu jedem Punkt, für "noch x m".
   late final List<double> kum = () {
@@ -290,4 +291,23 @@ Future<Fahrweg> routeHolen(LatLng von, LatLng nach, Modus m) async {
   t = t.clamp(0.0, 1.0);
   final q = LatLng(ay + t * dy, (ax + t * dx) / k);
   return (meter(p, q), t);
+}
+
+/// Macht aus einem aufgezeichneten Fußweg eine Route zum Nachgehen.
+Fahrweg ausPfad(List<LatLng> pfad) {
+  var m = 0.0;
+  for (var i = 1; i < pfad.length; i++) {
+    m += meter(pfad[i - 1], pfad[i]);
+  }
+  return Fahrweg(
+    List.of(pfad),
+    [
+      Schritt(punkt: pfad.first, index: 0, typ: 'depart', richtung: '', strasse: ''),
+      Schritt(punkt: pfad.last, index: pfad.length - 1, typ: 'arrive', richtung: '', strasse: ''),
+    ],
+    m,
+    m / 1.2,
+    Modus.fuss,
+    aufgezeichnet: true,
+  );
 }

@@ -49,6 +49,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
   bool kartBereit = false;
   String? fehler;
   bool codeSichtbar = false;
+  // Fotostellen auf dem aufgezeichneten Weg, mit Position entlang des Wegs
+  List<({Foto foto, double bei})> stationen = [];
+  int stationGezeigt = -1;
+  bool vomWeg = false;
   KartenArt art = KartenArt.strasse;
 
   @override
@@ -174,7 +178,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
       } else {
         abseits = 0;
       }
-      if (abseits >= 3 && DateTime.now().difference(letzteNeuberechnung).inSeconds > 12) {
+      if (r.aufgezeichnet) {
+        final weg = a.abstand > 25 && p.accuracy < 30;
+        if (weg != vomWeg) setState(() => vomWeg = weg);
+        _stationPruefen(neu);
+      } else if (abseits >= 3 && DateTime.now().difference(letzteNeuberechnung).inSeconds > 12) {
         _sag('Route wird neu berechnet.');
         _routeBerechnen(phase == Phase.auto ? Modus.auto : Modus.fuss);
       } else {
@@ -182,6 +190,18 @@ class _NavigationScreenState extends State<NavigationScreen> {
       }
     }
     _kamera();
+  }
+
+  /// Fotostelle erreicht? Dann Foto groß zeigen und Hinweis ansagen.
+  void _stationPruefen(LatLng neu) {
+    for (var i = stationGezeigt + 1; i < stationen.length; i++) {
+      final s = stationen[i];
+      if (s.bei - entlang < 8 || meter(neu, s.foto.punkt!) < 10) {
+        setState(() => stationGezeigt = i);
+        _sag(s.foto.notiz.isNotEmpty ? s.foto.notiz : 'Fotostelle ${i + 1}.');
+        return;
+      }
+    }
   }
 
   /// Nächstes Manöver nach der aktuellen Position.
@@ -246,6 +266,25 @@ class _NavigationScreenState extends State<NavigationScreen> {
       folgen = true;
       art = KartenArt.satellit; // zu Fuß sieht man Häuser und Wege besser
     });
+    if (k.pfad.length >= 2) {
+      // Selbst aufgezeichneten Weg nachgehen
+      final r = ausPfad(k.pfad);
+      final st = [for (final f in k.stationen) (foto: f, bei: aufRoute(r, f.punkt!, 0).entlang)]..sort((a, b) => a.bei.compareTo(b.bei));
+      setState(() {
+        route = r;
+        idx = 0;
+        entlang = 0;
+        stationen = st;
+        stationGezeigt = -1;
+      });
+      if (ansage) {
+        _sag('Parkplatz erreicht. Jetzt zu Fuß dem gespeicherten Weg folgen, etwa ${strecke(r.laenge).replaceAll(' m', ' Meter')}.'
+            '${st.isNotEmpty ? ' Unterwegs gibt es ${st.length == 1 ? 'eine Fotostelle' : '${st.length} Fotostellen'}.' : ''}');
+      }
+      if (pos != null) _stationPruefen(pos!);
+      _kamera();
+      return;
+    }
     if (ansage) {
       _sag('Parkplatz erreicht. Jetzt zu Fuß zum Eingang, etwa ${strecke(meter(pos!, k.ein!)).replaceAll(' m', ' Meter')}. ${k.weg}');
     }
@@ -298,7 +337,11 @@ class _NavigationScreenState extends State<NavigationScreen> {
           ),
           children: [
             ...kartenEbenen(art),
-            if (k.park != null && k.ein != null)
+            if (k.pfad.length >= 2)
+              PolylineLayer(polylines: [
+                Polyline(points: k.pfad, strokeWidth: 4, color: orange.withValues(alpha: .7), borderStrokeWidth: 1.5, borderColor: Colors.white),
+              ])
+            else if (k.park != null && k.ein != null)
               PolylineLayer(polylines: [
                 Polyline(points: [k.park!, k.ein!], strokeWidth: 4, color: orange, pattern: const StrokePattern.dotted()),
               ]),
@@ -320,6 +363,16 @@ class _NavigationScreenState extends State<NavigationScreen> {
             MarkerLayer(markers: [
               if (k.park != null)
                 zielMarker(k.park!, farbe: blau, kind: const Text('P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))),
+              for (final (i, f) in k.stationen.indexed)
+                Marker(
+                  point: f.punkt!,
+                  width: 24,
+                  height: 24,
+                  child: CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: CircleAvatar(radius: 10, backgroundColor: orange, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
+                  ),
+                ),
               if (k.ein != null) zielMarker(k.ein!, farbe: orange, kind: const Icon(Icons.door_front_door, color: Colors.white, size: 22)),
               if (k.park == null && k.ein == null && ziel != null) zielMarker(ziel!, farbe: blau, kind: const Icon(Icons.flag, color: Colors.white, size: 22)),
               if (pos != null)
@@ -403,7 +456,14 @@ class _NavigationScreenState extends State<NavigationScreen> {
       );
     }
     if (phase == Phase.fuss) {
-      final rest = pos != null ? meter(pos!, k.ein!) : 0.0;
+      final r = route;
+      final rest = r != null && r.aufgezeichnet ? math.max(0.0, r.kum.last - entlang) : (pos != null ? meter(pos!, k.ein!) : 0.0);
+      final naechste = stationGezeigt + 1 < stationen.length ? stationen[stationGezeigt + 1] : null;
+      final unter = vomWeg
+          ? 'Du bist vom gespeicherten Weg abgekommen. Folge der orangen Linie.'
+          : naechste != null
+              ? 'In ${strecke(math.max(0, naechste.bei - entlang))}: ${naechste.foto.notiz.isNotEmpty ? naechste.foto.notiz : 'Fotostelle ${stationGezeigt + 2}'}'
+              : k.weg;
       return _karte(
         farbe: const Color(0xFF9E3F0C),
         child: Row(children: [
@@ -412,7 +472,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Noch ${strecke(rest)} zum Eingang', style: weiss.copyWith(fontSize: 22, fontWeight: FontWeight.w800)),
-              if (k.weg.isNotEmpty) Text(k.weg, style: weiss.copyWith(fontSize: 15), maxLines: 3, overflow: TextOverflow.ellipsis),
+              if (unter.isNotEmpty) Text(unter, style: weiss.copyWith(fontSize: 15, fontWeight: vomWeg ? FontWeight.w700 : null), maxLines: 3, overflow: TextOverflow.ellipsis),
             ]),
           ),
         ]),
@@ -491,7 +551,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (zeigeTuer && fotos.isNotEmpty)
+            if (phase == Phase.fuss && stationGezeigt >= 0 && stationGezeigt < stationen.length)
+              _stationGross(stationen[stationGezeigt].foto, stationGezeigt)
+            else if (zeigeTuer && fotos.isNotEmpty)
               SizedBox(
                 height: 150,
                 child: ListView.separated(
@@ -564,6 +626,31 @@ class _NavigationScreenState extends State<NavigationScreen> {
             ),
           ]),
         ),
+      ),
+    );
+  }
+
+  Widget _stationGross(Foto f, int i) {
+    return GestureDetector(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: [for (final s in stationen) s.foto], start: i))),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Stack(children: [
+          Image.file(store.fotoDatei(f), height: 230, width: double.infinity, fit: BoxFit.cover, cacheWidth: 1000),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 18, 12, 10),
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])),
+              child: Text(
+                '${i + 1}. ${f.notiz.isNotEmpty ? f.notiz : 'Fotostelle'}',
+                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }
