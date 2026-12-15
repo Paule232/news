@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -16,6 +15,7 @@ import '../tour.dart';
 import '../standort.dart';
 import 'detail.dart';
 import 'karte.dart';
+import 'navi_karte.dart';
 
 enum Phase { start, auto, fuss, da }
 
@@ -32,7 +32,6 @@ class NavigationScreen extends StatefulWidget {
 
 class _NavigationScreenState extends State<NavigationScreen> {
   Klient get k => widget.klient;
-  final map = MapController();
   final tts = FlutterTts();
   StreamSubscription<Position>? _sub;
 
@@ -51,7 +50,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
   double richtung = 0, tempo = 0, genau = 999;
   bool folgen = true;
   bool stumm = false;
-  bool kartBereit = false;
   String? fehler;
   bool codeSichtbar = false;
   // Fotostellen auf dem aufgezeichneten Weg, mit Position entlang des Wegs
@@ -68,6 +66,10 @@ class _NavigationScreenState extends State<NavigationScreen> {
   @override
   void initState() {
     super.initState();
+    // Meldungen vom vorigen Bildschirm (z. B. „… entfernt“) nicht in die Navigation mitnehmen
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
+    });
     Sicherheit.navigationen++; // während der Navigation nicht sperren
     WakelockPlus.enable();
     tts.setLanguage('de-DE');
@@ -320,14 +322,26 @@ class _NavigationScreenState extends State<NavigationScreen> {
     _kamera();
   }
 
+  /// Die Kamera folgt über [_kameraZiel] im build; hier nur neu zeichnen.
   void _kamera() {
-    if (!folgen || !kartBereit || pos == null) return;
+    if (mounted) setState(() {});
+  }
+
+  NaviKamera? _kameraZiel(BuildContext context) {
+    final p = pos;
+    if (p == null) return null;
+    final hoehe = MediaQuery.sizeOf(context).height;
     if (phase == Phase.auto) {
-      final zoom = (tempo > 20 ? 15.5 : tempo > 10 ? 16.5 : 17.5) + (gekippt ? .5 : 0);
-      map.moveAndRotate(pos!, zoom, tempo > 1.5 ? -richtung : map.camera.rotation);
-    } else {
-      map.moveAndRotate(pos!, 19, 0);
+      final zoom = tempo > 20 ? 15.6 : tempo > 10 ? 16.4 : 17.0;
+      return NaviKamera(p,
+          zoom: zoom,
+          richtung: richtung,
+          neigung: gekippt ? 58 : 0,
+          // in der Fahrsicht sitzt die eigene Position im unteren Drittel
+          obenFrei: gekippt ? hoehe * .38 : hoehe * .12,
+          untenFrei: 110);
     }
+    return NaviKamera(p, zoom: 18.6, untenFrei: hoehe * .3);
   }
 
   // ------------------------------------------------------------------ Anzeige
@@ -336,87 +350,36 @@ class _NavigationScreenState extends State<NavigationScreen> {
   Widget build(BuildContext context) {
     final r = route;
     final restLinie = r == null ? <LatLng>[] : [if (pos != null) pos!, ...r.punkte.sublist(math.min(idx + 1, r.punkte.length))];
-    final drehung = kartBereit ? map.camera.rotation : 0.0;
 
     return Scaffold(
-      body: ListenableBuilder(listenable: strassenServer, builder: (context, _) => Stack(children: [
-        Kippen(aktiv: gekippt, child: FlutterMap(
-          mapController: map,
-          options: MapOptions(
-            initialCenter: k.fahrZiel ?? const LatLng(51.16, 10.45),
-            initialZoom: k.fahrZiel != null ? 16 : 6,
-            maxZoom: 20,
-            onMapReady: () {
-              kartBereit = true;
-              _kamera();
-            },
-            onPositionChanged: (cam, geste) {
-              if (geste && folgen) setState(() => folgen = false);
-            },
-          ),
-          children: [
-            ...kartenEbenen(art),
-            if (k.pfad.length >= 2)
-              PolylineLayer(polylines: [
-                Polyline(points: k.pfad, strokeWidth: 4, color: orange.withValues(alpha: .7), borderStrokeWidth: 1.5, borderColor: Colors.white),
-              ])
-            else if (k.park != null && k.ein != null)
-              PolylineLayer(polylines: [
-                Polyline(points: [k.park!, k.ein!], strokeWidth: 4, color: orange, pattern: const StrokePattern.dotted()),
-              ]),
-            if (restLinie.length > 1)
-              PolylineLayer(polylines: [
-                Polyline(
-                  points: restLinie,
-                  strokeWidth: phase == Phase.fuss ? 5 : 8,
-                  color: phase == Phase.fuss ? orange : blau,
-                  borderStrokeWidth: 2,
-                  borderColor: Colors.white,
-                  pattern: phase == Phase.fuss ? const StrokePattern.dotted() : const StrokePattern.solid(),
-                ),
-              ]),
-            if (phase == Phase.fuss && r == null && pos != null && k.ein != null)
-              PolylineLayer(polylines: [
-                Polyline(points: [pos!, k.ein!], strokeWidth: 4, color: orange, pattern: StrokePattern.dashed(segments: const [10, 8])),
-              ]),
-            MarkerLayer(markers: [
-              if (k.park != null)
-                zielMarker(k.park!, farbe: blau, kind: const Text('P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))),
-              for (final (i, f) in k.stationen.indexed)
-                Marker(
-                  point: f.punkt!,
-                  width: 24,
-                  height: 24,
-                  child: CircleAvatar(
-                    backgroundColor: Colors.white,
-                    child: CircleAvatar(radius: 10, backgroundColor: orange, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))),
-                  ),
-                ),
-              if (k.ein != null) zielMarker(k.ein!, farbe: orange, kind: const Icon(Icons.door_front_door, color: Colors.white, size: 22)),
-              if (k.park == null && k.ein == null && ziel != null) zielMarker(ziel!, farbe: blau, kind: const Icon(Icons.flag, color: Colors.white, size: 22)),
-              if (pos != null)
-                Marker(
-                  point: pos!,
-                  width: 46,
-                  height: 46,
-                  child: Transform.rotate(
-                    angle: (richtung + drehung) * math.pi / 180,
-                    child: Container(
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: [BoxShadow(blurRadius: 6, color: Colors.black38)]),
-                      child: const Icon(Icons.navigation, color: blau, size: 34),
-                    ),
-                  ),
-                ),
-            ]),
+      body: Stack(children: [
+        NaviKarte(
+          art: art,
+          start: k.fahrZiel ?? k.adrPunkt ?? const LatLng(51.16, 10.45),
+          kamera: _kameraZiel(context),
+          folgen: folgen,
+          onGeste: () {
+            if (folgen && pos != null) setState(() => folgen = false);
+          },
+          position: pos,
+          richtung: richtung,
+          route: restLinie,
+          routeZuFuss: phase == Phase.fuss,
+          pfad: k.pfad.length >= 2 ? k.pfad : const [],
+          gepunktet: k.pfad.length < 2 && k.park != null && k.ein != null ? [k.park!, k.ein!] : const [],
+          gestrichelt: phase == Phase.fuss && r == null && pos != null && k.ein != null ? [pos!, k.ein!] : const [],
+          marker: [
+            if (k.park != null) NaviMarker(k.park!, 'park'),
+            for (final (i, f) in k.stationen.indexed) NaviMarker(f.punkt!, 'st${i + 1}'),
+            if (k.ein != null) NaviMarker(k.ein!, 'tuer'),
+            if (k.park == null && k.ein == null && ziel != null) NaviMarker(ziel!, 'ziel'),
           ],
-        )),
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _oben(),
-              const SizedBox(height: 8),
-              const KartenFehlerAnzeige(),
             ]),
           ),
         ),
@@ -427,15 +390,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
             bottom: phase == Phase.auto ? 130 : 330,
             child: FloatingActionButton.extended(
               heroTag: 'zentrieren',
-              onPressed: () {
-                setState(() => folgen = true);
-                _kamera();
-              },
+              onPressed: () => setState(() => folgen = true),
               icon: const Icon(Icons.my_location),
               label: const Text('Zentrieren'),
             ),
           ),
-      ])),
+      ]),
     );
   }
 
@@ -540,10 +500,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
       const SizedBox(width: 6),
       IconButton.filledTonal(
         tooltip: art == KartenArt.satellit ? 'Straßenkarte' : 'Satellit',
-        onPressed: () => setState(() {
-          kartenFehler.value = null;
-          art = art == KartenArt.satellit ? KartenArt.strasse : KartenArt.satellit;
-        }),
+        onPressed: () => setState(() => art = art == KartenArt.satellit ? KartenArt.strasse : KartenArt.satellit),
         icon: Icon(art == KartenArt.satellit ? Icons.map : Icons.satellite_alt),
       ),
       if (phase == Phase.auto) ...[
@@ -672,7 +629,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             steuerung,
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(kartenQuelle(art), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+              child: Text(naviQuelle(art), style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
             ),
           ]),
         ),
@@ -711,11 +668,16 @@ class _NavigationScreenState extends State<NavigationScreen> {
       final rest = math.max(0.0, r.kum.last - entlang);
       final sek = r.laenge > 0 ? r.sekunden * rest / r.laenge : 0.0;
       final an = DateTime.now().add(Duration(seconds: sek.round()));
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${an.hour.toString().padLeft(2, '0')}:${an.minute.toString().padLeft(2, '0')} Uhr',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1D7A46))),
-        Text('${strecke(rest)} · ${dauer(sek)}${widget.inTour ? ' · ${touren.stand(store).$1}/${touren.stand(store).$2}' : ''}', style: const TextStyle(fontSize: 14)),
-      ]);
+      final stand = widget.inTour ? ' · ${touren.stand(store).$1}/${touren.stand(store).$2}' : '';
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text('${an.hour.toString().padLeft(2, '0')}:${an.minute.toString().padLeft(2, '0')}',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF1D7A46), height: 1.1)),
+          Text('${strecke(rest)} · ${dauer(sek)}$stand', style: const TextStyle(fontSize: 14)),
+        ]),
+      );
     }
     return Text(
       genau < 999 && genau > 25 ? 'GPS ungenau (±${genau.round()} m)' : k.titel,
