@@ -1,0 +1,50 @@
+name: anfahrt
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.9.12+22
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  crypto: ^3.0.8
+  cryptography: ^2.9.0
+  cryptography_flutter: ^2.3.4
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.4.0
+  flutter_secure_storage: ^11.2.0
+  flutter_tts: ^4.2.5
+  geolocator: ^14.0.1
+  http: ^1.7.0
+  image_picker: ^1.2.4
+  latlong2: ^0.10.1
+  local_auth: ^3.0.3
+  maplibre_gl: ^0.28.1
+  material_ui: ^1.1.0
+  mobile_scanner: ^7.5.1
+  path_provider: ^2.1.6
+  pdf: ^3.13.1
+  qr_flutter: ^4.1.0
+  share_plus: ^13.3.1
+  url_launcher: ^6.3.3
+  wakelock_plus: ^1.8.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/bilder/
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-400.ttf
+        - asset: assets/fonts/Outfit-600.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit-800.ttf
+          weight: 800
