@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-const userAgent = 'Arrivo/0.9.10 (Android-App fuer die ambulante Pflege)';
+const userAgent = 'Arrivo/0.9.11 (Android-App fuer die ambulante Pflege)';
 const _dist = Distance();
 
 double meter(LatLng a, LatLng b) => _dist.as(LengthUnit.Meter, a, b);

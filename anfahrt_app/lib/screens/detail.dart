@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +9,7 @@ import '../model.dart';
 import 'bearbeiten.dart';
 import 'navigation.dart';
 import 'sperre.dart';
+import '../standort.dart';
 
 Future<void> extern(BuildContext context, Uri u) async {
   final ok = await launchUrl(u, mode: LaunchMode.externalApplication);
@@ -98,6 +100,7 @@ class _DetailScreenState extends State<DetailScreen> {
               bild: k.fotoVom('Parkplatz'),
               text: k.parkNote,
               linie: true,
+              onFoto: () => _fotoMenue(context, k, 'park'),
             ),
             _Stufe(
               farbe: orange,
@@ -115,6 +118,7 @@ class _DetailScreenState extends State<DetailScreen> {
               gedimmt: k.weg.isEmpty,
               linie: true,
               gestrichelt: true,
+              onFoto: () => _fotoMenue(context, k, 'weg'),
             ),
             _Stufe(
               farbe: orange,
@@ -123,6 +127,7 @@ class _DetailScreenState extends State<DetailScreen> {
               punkt: k.ein,
               bild: k.fotoVom('Eingang'),
               extra: _fakten(k),
+              onFoto: () => _fotoMenue(context, k, 'ein'),
             ),
           ]),
         ),
@@ -182,6 +187,93 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
+  /// Antippen einer Station (Parkplatz, Fußweg, Eingang): passende Fotos ergänzen.
+  Future<void> _fotoMenue(BuildContext context, Klient k, String stufe) async {
+    final arten = switch (stufe) {
+      'park' => [('Parkplatz', 'Foto vom Parkplatz', Icons.local_parking)],
+      'weg' => [('Weg', 'Foto vom Weg (mit Hinweis)', Icons.directions_walk)],
+      _ => [
+          ('Eingang', 'Foto vom Eingang', Icons.door_front_door),
+          ('Klingel', 'Foto der Klingel', Icons.doorbell),
+          ('Hausansicht', 'Hausansicht', Icons.home),
+        ],
+    };
+    final wahl = await showModalBottomSheet<(String, ImageSource)>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (typ, text, icon) in arten) ...[
+            ListTile(
+              leading: Icon(icon),
+              title: Text(text),
+              subtitle: const Text('Jetzt fotografieren'),
+              onTap: () => Navigator.pop(ctx, (typ, ImageSource.camera)),
+            ),
+          ],
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text('${arten.first.$2} aus der Galerie'),
+            onTap: () => Navigator.pop(ctx, (arten.first.$1, ImageSource.gallery)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: Text(stufe == 'weg' ? 'Weg aufzeichnen oder beschreiben' : 'Punkt setzen oder Angaben ändern'),
+            onTap: () {
+              Navigator.pop(ctx);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => BearbeitenScreen(original: k)));
+            },
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (wahl == null || !context.mounted) return;
+    final (typ, quelle) = wahl;
+    final x = await ImagePicker().pickImage(source: quelle, maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+    if (x == null || !context.mounted) return;
+
+    var notiz = '';
+    LatLng? punkt;
+    if (typ == 'Weg') {
+      final c = TextEditingController();
+      final n = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Hinweis zum Foto'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'z. B. Hier links durch das Tor'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Ohne Hinweis')),
+            TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Übernehmen')),
+          ],
+        ),
+      );
+      notiz = n ?? '';
+      // Vor Ort aufgenommen? Dann wird das Foto eine Fotostelle auf dem Weg.
+      if (quelle == ImageSource.camera) {
+        try {
+          final h = await hierStehe().timeout(const Duration(seconds: 8));
+          final nah = [?k.park, ?k.ein, ...k.pfad].any((p) => meter(p, h.punkt) < 40);
+          if (nah && h.genauigkeit < 30) punkt = h.punkt;
+        } catch (_) {}
+      }
+    }
+    final f = await store.fotoUebernehmen(x.path, typ, punkt: punkt);
+    f.notiz = notiz;
+    final neu = (store.finde(k.id) ?? k).kopie()..fotos.add(f);
+    await store.speichern(neu);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(punkt != null ? 'Fotostelle auf dem Weg gespeichert.' : 'Foto gespeichert.'),
+      ));
+    }
+  }
+
   Future<void> _entfernen(BuildContext context, Klient k) async {
     final ja = await showDialog<bool>(
       context: context,
@@ -233,7 +325,9 @@ class _Stufe extends StatelessWidget {
     this.gestrichelt = false,
     this.hohl = false,
     this.gedimmt = false,
+    this.onFoto,
   });
+  final VoidCallback? onFoto;
   final Color farbe;
   final Widget zeichen;
   final String titel, text;
@@ -274,7 +368,11 @@ class _Stufe extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(bottom: 20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(titel, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              InkWell(
+                onTap: onFoto,
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(width: double.infinity, child: Text(titel, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+              ),
               if (unter != null) Text(unter!, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
               if (istPunkt && punkt == null)
                 Text('Noch nicht gesetzt', style: TextStyle(color: cs.error, fontWeight: FontWeight.w600)),
@@ -297,11 +395,13 @@ class _Stufe extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (punkt != null)
-                Wrap(spacing: 4, children: [
+              Wrap(spacing: 4, children: [
+                if (onFoto != null) TextButton.icon(onPressed: onFoto, icon: const Icon(Icons.add_a_photo_outlined, size: 18), label: const Text('Foto')),
+                if (punkt != null) ...[
                   TextButton(onPressed: () => extern(context, gmSatellit(punkt!)), child: const Text('Satellitenbild')),
                   TextButton(onPressed: () => extern(context, gmStreetView(punkt!)), child: const Text('Street View')),
-                ]),
+                ],
+              ]),
             ]),
           ),
         ),
