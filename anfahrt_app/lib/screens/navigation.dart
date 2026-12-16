@@ -134,7 +134,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final von = pos!;
     letzteNeuberechnung = DateTime.now();
     try {
-      final r = await routeHolen(von, ziel!, m);
+      // Beim Fahren die Fahrtrichtung mitgeben: Die Route startet dann nach vorn.
+      final r = await routeHolen(von, ziel!, m, richtung: m == Modus.auto && tempo > 3 ? richtung : null);
       if (!mounted) return;
       setState(() {
         route = r;
@@ -247,6 +248,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
       if (n.abstand <= st && n.abstand > naechsteStufe && !schon.contains(st)) {
         schon.addAll(stufen.where((x) => x >= st)); // größere Stufen nicht nachholen
         final s = n.schritt;
+        if (s.richtung == 'uturn' && r.modus == Modus.auto && tempo > 4) {
+          // Mitten in der Fahrt „wenden“ ist fast immer ein GPS-Ausreißer:
+          // nicht ansagen, sondern die Route in Fahrtrichtung neu holen.
+          if (DateTime.now().difference(letzteNeuberechnung).inSeconds > 15) _routeBerechnen(Modus.auto);
+          return;
+        }
         if (s.istZiel) {
           // Ankunft sagt _angekommen() an
           if (i < stufen.length - 1) _sag('${streckeGesprochen(n.abstand)} ${zielIstParkplatz && phase == Phase.auto ? 'erreichst du den Parkplatz' : 'erreichst du das Ziel'}.');
@@ -484,6 +491,15 @@ class _NavigationScreenState extends State<NavigationScreen> {
     }
     final n = _naechster(route!);
     if (n == null) return const SizedBox.shrink();
+    if (n.schritt.richtung == 'uturn' && tempo > 4) {
+      return _karte(
+        child: Row(children: [
+          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
+          const SizedBox(width: 14),
+          Expanded(child: Text('Route wird angepasst …', style: weiss.copyWith(fontSize: 18, fontWeight: FontWeight.w700))),
+        ]),
+      );
+    }
     return _karte(
       child: Row(children: [
         Icon(n.schritt.istZiel ? Icons.local_parking : n.schritt.icon, color: Colors.white, size: 52),

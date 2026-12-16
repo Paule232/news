@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-const userAgent = 'Arrivo/0.9.9 (Android-App fuer die ambulante Pflege)';
+const userAgent = 'Arrivo/0.9.10 (Android-App fuer die ambulante Pflege)';
 const _dist = Distance();
 
 double meter(LatLng a, LatLng b) => _dist.as(LengthUnit.Meter, a, b);
@@ -216,14 +216,23 @@ class Fahrweg {
 
 }
 
-Future<Fahrweg> routeHolen(LatLng von, LatLng nach, Modus m) async {
+/// [richtung]: aktuelle Fahrtrichtung in Grad. Dann beginnt die Route in
+/// diese Richtung (kein „Bitte wenden“, nur weil das GPS kurz danebenlag).
+Future<Fahrweg> routeHolen(LatLng von, LatLng nach, Modus m, {double? richtung}) async {
   final profil = m == Modus.auto ? 'routed-car/route/v1/driving' : 'routed-foot/route/v1/foot';
-  final uri = Uri.parse('https://routing.openstreetmap.de/$profil/'
-      '${von.longitude},${von.latitude};${nach.longitude},${nach.latitude}'
-      '?overview=full&geometries=geojson&steps=true');
-  final r = await http.get(uri, headers: {'User-Agent': userAgent}).timeout(const Duration(seconds: 20));
-  if (r.statusCode != 200) throw Exception('Routenserver antwortet nicht (${r.statusCode})');
-  final j = jsonDecode(r.body) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> holen(bool mitRichtung) async {
+    final uri = Uri.parse('https://routing.openstreetmap.de/$profil/'
+        '${von.longitude},${von.latitude};${nach.longitude},${nach.latitude}'
+        '?overview=full&geometries=geojson&steps=true'
+        '${mitRichtung ? '&bearings=${richtung!.round() % 360},60;&radiuses=50;' : ''}');
+    final r = await http.get(uri, headers: {'User-Agent': userAgent}).timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200 && !(mitRichtung && r.statusCode == 400)) throw Exception('Routenserver antwortet nicht (${r.statusCode})');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  var j = await holen(richtung != null);
+  // Passt keine Straße zur Fahrtrichtung (z. B. auf einem Parkplatz), ohne Richtung nochmal.
+  if (richtung != null && (j['code'] != 'Ok' || (j['routes'] as List? ?? []).isEmpty)) j = await holen(false);
   if (j['code'] != 'Ok' || (j['routes'] as List).isEmpty) throw Exception('Keine Route gefunden');
   final rt = (j['routes'] as List).first as Map<String, dynamic>;
   final pts = ((rt['geometry'] as Map)['coordinates'] as List)
