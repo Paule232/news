@@ -1,7 +1,7 @@
 name: anfahrt
 description: "A new Flutter project."
 publish_to: 'none'
-version: 0.9.8+18
+version: 0.9.9+19
 
 environment:
   sdk: ^3.14.3

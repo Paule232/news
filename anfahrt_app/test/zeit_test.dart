@@ -59,8 +59,10 @@ void main() {
     expect(z.monat(2026, 12)[DateTime(2026, 12, 1)]!.length, 2);
     final text = utf8.decode(csv(z, 2026, 12, 'Anna B.').sublist(3));
     final zeilen = text.trim().split('\n');
-    expect(zeilen[2], '01.12.2026;Di;06:30;13:15;30;6:15;6,25;48,3');
-    expect(zeilen.last, 'Summe;;;;;15:10;15,17;107,3');
+    expect(zeilen[1], 'Datum;Wochentag;Dienstbeginn;Pause von;Pause bis;Dienstende;Pause (Min);Arbeitszeit (h:mm);Arbeitszeit (Std);km');
+    expect(zeilen[2], '01.12.2026;Di;06:30;10:00;10:30;13:15;30;6:15;6,25;48,3');
+    expect(zeilen[3], '01.12.2026;Di;17:00;;;20:10;0;3:10;3,17;21,7');
+    expect(zeilen.last, 'Summe;;;;;;;15:10;15,17;107,3');
     expect(dateiname('Anna B.', 2026, 12, 'pdf'), 'Arbeitszeit_2026_12_Anna_B.pdf');
 
     await z.fertig();

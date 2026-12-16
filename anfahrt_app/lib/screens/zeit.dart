@@ -91,7 +91,7 @@ class _DienstKarteState extends State<DienstKarte> {
         final farbe = pause != null ? bernstein : gruen;
         final zeile = pause != null
             ? 'Pause seit ${uhr(pause.von)} · ${DateTime.now().difference(pause.von).inMinutes} min'
-            : 'Seit ${uhr(d.beginn)} · ${stunden(d.arbeit())} h · ${kmText(d.km)} km';
+            : 'Seit ${uhr(d.beginn)} · ${stunden(d.arbeit())} h · ${kmText(d.km)} km${d.pausen.isEmpty ? '' : ' · Pause ${d.pausenText}'}';
         return Material(
           color: farbe,
           borderRadius: BorderRadius.circular(16),
@@ -264,8 +264,10 @@ class _ZeitScreenState extends State<ZeitScreen> {
                     margin: const EdgeInsets.only(bottom: 6),
                     child: ListTile(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => DienstScreen(dienst: d))),
-                      title: Text('${uhr(d.beginn)} – ${d.ende == null ? 'läuft' : uhr(d.ende!)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('Pause ${d.pause().inMinutes} min · ${kmText(d.km)} km'),
+                      title: Text('Dienst ${uhr(d.beginn)} – ${d.ende == null ? 'läuft' : uhr(d.ende!)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(d.pausen.isEmpty
+                          ? 'Keine Pause · ${kmText(d.km)} km'
+                          : 'Pause ${d.pausenText} (${d.pause().inMinutes} min) · ${kmText(d.km)} km'),
                       trailing: Text('${stunden(d.arbeit())} h', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                     ),
                   ),
@@ -439,11 +441,10 @@ class _DienstScreenState extends State<DienstScreen> {
               if (r != null) setState(() => tag = r);
             },
           ),
-          _zeitFeld('Beginn', beginn, (t) => beginn = t),
-          _zeitFeld('Ende', ende, (t) => ende = t, leer: 'läuft'),
+          _zeitFeld('Dienstbeginn', beginn, (t) => beginn = t),
           const Divider(),
           Row(children: [
-            const Expanded(child: Text('Pausen', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+            const Expanded(child: Text('Pausen (von – bis)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
             TextButton.icon(
               onPressed: () {
                 final von = TimeOfDay(hour: (beginn.hour + 3) % 24, minute: beginn.minute);
@@ -480,6 +481,8 @@ class _DienstScreenState extends State<DienstScreen> {
                 ]),
               ),
             ),
+          const Divider(),
+          _zeitFeld('Dienstende', ende, (t) => ende = t, leer: 'läuft'),
           const Divider(),
           const SizedBox(height: 8),
           TextField(

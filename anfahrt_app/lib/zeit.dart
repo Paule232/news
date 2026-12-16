@@ -35,6 +35,9 @@ class Dienst {
 
   double get km => meter / 1000;
 
+  /// „10:00–10:30, 12:15–12:30“ (eine offene Pause: „10:00–läuft“)
+  String get pausenText => pausen.isEmpty ? 'keine' : pausen.map((p) => '${uhr(p.von)}–${p.bis == null ? 'läuft' : uhr(p.bis!)}').join(', ');
+
   /// Pausenzeit innerhalb des Dienstes (bis [jetzt], falls noch offen).
   Duration pause([DateTime? jetzt]) {
     final bisDienst = ende ?? jetzt ?? DateTime.now();

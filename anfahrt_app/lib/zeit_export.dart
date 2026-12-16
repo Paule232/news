@@ -26,11 +26,23 @@ String dateiname(String name, int jahr, int monat, String endung) {
 }
 
 /// CSV für Excel: Semikolon, Dezimalkomma, UTF-8 mit BOM.
+/// Je Pause eine Spalte „von“ und „bis“ (so viele wie der Monat braucht).
 Uint8List csv(ZeitStore z, int jahr, int monat, String name) {
   final l = zeilen(z, jahr, monat);
+  final nPausen = l.fold(1, (n, r) => r.d.pausen.length > n ? r.d.pausen.length : n);
   final b = StringBuffer()
     ..writeln('Arbeitszeit ${monate[monat - 1]} $jahr;$name')
-    ..writeln('Datum;Wochentag;Beginn;Ende;Pause (Min);Arbeitszeit (h:mm);Arbeitszeit (Std);km');
+    ..writeln([
+      'Datum',
+      'Wochentag',
+      'Dienstbeginn',
+      for (var i = 1; i <= nPausen; i++) ...[nPausen == 1 ? 'Pause von' : 'Pause $i von', nPausen == 1 ? 'Pause bis' : 'Pause $i bis'],
+      'Dienstende',
+      'Pause (Min)',
+      'Arbeitszeit (h:mm)',
+      'Arbeitszeit (Std)',
+      'km',
+    ].join(';'));
   var summe = Duration.zero;
   var km = 0.0;
   for (final r in l) {
@@ -40,6 +52,8 @@ Uint8List csv(ZeitStore z, int jahr, int monat, String name) {
       datum(r.d.beginn),
       wochentage[r.d.beginn.weekday - 1],
       r.beginn,
+      for (var i = 0; i < nPausen; i++)
+        if (i < r.d.pausen.length) ...[uhr(r.d.pausen[i].von), r.d.pausen[i].bis == null ? 'läuft' : uhr(r.d.pausen[i].bis!)] else ...['', ''],
       r.ende,
       r.pauseMin,
       stunden(r.arbeit),
@@ -47,7 +61,7 @@ Uint8List csv(ZeitStore z, int jahr, int monat, String name) {
       kmText(r.d.km),
     ].join(';'));
   }
-  b.writeln('Summe;;;;;${stunden(summe)};${dezimal(summe)};${kmText(km)}');
+  b.writeln(['Summe', for (var i = 0; i < 4 + 2 * nPausen; i++) '', stunden(summe), dezimal(summe), kmText(km)].join(';'));
   return Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(b.toString())]);
 }
 
@@ -105,17 +119,19 @@ Future<Uint8List> pdf(ZeitStore z, int jahr, int monat, String name, {required B
       pw.Table(
         border: pw.TableBorder(horizontalInside: const pw.BorderSide(color: PdfColors.grey300, width: .5), bottom: const pw.BorderSide(color: PdfColors.grey500)),
         columnWidths: const {
-          0: pw.FlexColumnWidth(2.2),
+          0: pw.FlexColumnWidth(2.0),
           1: pw.FlexColumnWidth(1),
-          2: pw.FlexColumnWidth(1),
+          2: pw.FlexColumnWidth(1.7),
           3: pw.FlexColumnWidth(1),
-          4: pw.FlexColumnWidth(1.3),
-          5: pw.FlexColumnWidth(1),
+          4: pw.FlexColumnWidth(.9),
+          5: pw.FlexColumnWidth(1.2),
+          6: pw.FlexColumnWidth(.9),
         },
         children: [
           pw.TableRow(decoration: const pw.BoxDecoration(color: blau), repeat: true, children: [
             zelle('Datum', kopf: true),
             zelle('Beginn', kopf: true),
+            zelle('Pause von–bis', kopf: true),
             zelle('Ende', kopf: true),
             zelle('Pause', kopf: true, rechts: true),
             zelle('Arbeitszeit', kopf: true, rechts: true),
@@ -125,6 +141,7 @@ Future<Uint8List> pdf(ZeitStore z, int jahr, int monat, String name, {required B
             pw.TableRow(children: [
               zelle(r.tag),
               zelle(r.beginn),
+              zelle(r.d.pausen.isEmpty ? '–' : r.d.pausenText.replaceAll(', ', '\n')),
               zelle(r.ende),
               zelle('${r.pauseMin} min', rechts: true),
               zelle('${stunden(r.arbeit)} h', rechts: true),
@@ -135,6 +152,7 @@ Future<Uint8List> pdf(ZeitStore z, int jahr, int monat, String name, {required B
               padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
               child: pw.Text('Summe', style: pw.TextStyle(font: fett, fontSize: 10)),
             ),
+            zelle(''),
             zelle(''),
             zelle(''),
             zelle(''),
