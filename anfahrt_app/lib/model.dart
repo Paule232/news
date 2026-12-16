@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'geo.dart' show ausPfad, aufRoute;
+
 /// Was ein Foto zeigt.
 const fotoTypen = ['Hausansicht', 'Eingang', 'Weg', 'Klingel', 'Parkplatz', 'Sonstiges'];
 
@@ -92,6 +94,29 @@ class Klient {
       ];
 
   Iterable<Foto> fotosVom(List<String> typen) => fotos.where((f) => typen.contains(f.typ));
+
+  /// Neue Reihenfolge für die Fotos bestimmter Arten; die übrigen bleiben, wo sie sind.
+  void fotosOrdnen(List<String> typen, List<Foto> neu) {
+    final plaetze = [for (var i = 0; i < fotos.length; i++) if (typen.contains(fotos[i].typ)) i];
+    assert(plaetze.length == neu.length);
+    for (var j = 0; j < plaetze.length && j < neu.length; j++) {
+      fotos[plaetze[j]] = neu[j];
+    }
+  }
+
+  /// Fügt ein Foto passend ein: Fotostellen nach ihrer Lage auf dem
+  /// aufgezeichneten Weg, sonst hinter die letzten Fotos derselben Art.
+  void fotoEinfuegen(Foto f) {
+    var ziel = fotos.lastIndexWhere((x) => x.typ == f.typ) + 1;
+    if (ziel == 0) ziel = fotos.length;
+    if (f.istStation && pfad.length >= 2) {
+      final r = ausPfad(pfad);
+      final bei = aufRoute(r, f.punkt!, 0).entlang;
+      final danach = fotos.indexWhere((x) => x.istStation && aufRoute(r, x.punkt!, 0).entlang > bei);
+      if (danach >= 0) ziel = danach;
+    }
+    fotos.insert(ziel, f);
+  }
 
   /// Erstes Foto einer Art, z. B. 'Parkplatz' oder 'Eingang'.
   Foto? fotoVom(String typ) => fotosVom([typ]).firstOrNull;

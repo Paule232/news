@@ -7,6 +7,7 @@ import '../geo.dart';
 import '../main.dart';
 import '../model.dart';
 import 'bearbeiten.dart';
+import 'fotos_ordnen.dart';
 import 'navigation.dart';
 import 'sperre.dart';
 import '../standort.dart';
@@ -97,7 +98,8 @@ class _DetailScreenState extends State<DetailScreen> {
               zeichen: const Text('P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19)),
               titel: 'Parkplatz',
               punkt: k.park,
-              bild: k.fotoVom('Parkplatz'),
+              bild: k.fotosVom(['Parkplatz']).length == 1 ? k.fotoVom('Parkplatz') : null,
+              extra: _fotoLeiste(context, k, const ['Parkplatz'], 'Fotos vom Parkplatz'),
               text: k.parkNote,
               linie: true,
               onFoto: () => _fotoMenue(context, k, 'park'),
@@ -113,8 +115,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       ? 'ca. ${strecke(abstand)} Luftlinie, Weg noch nicht aufgezeichnet'
                       : null,
               text: k.weg.isEmpty && k.pfad.length < 2 ? 'Kein Weg beschrieben' : k.weg,
-              bild: k.stationen.isEmpty ? k.fotoVom('Weg') : null,
-              extra: k.stationen.isEmpty ? null : _stationen(context, k.stationen),
+              extra: _wegFotos(context, k),
               gedimmt: k.weg.isEmpty,
               linie: true,
               gestrichelt: true,
@@ -125,8 +126,11 @@ class _DetailScreenState extends State<DetailScreen> {
               zeichen: const Icon(Icons.door_front_door, color: Colors.white),
               titel: 'Eingang',
               punkt: k.ein,
-              bild: k.fotoVom('Eingang'),
-              extra: _fakten(k),
+              bild: k.fotosVom(_eingangTypen).length == 1 ? k.fotosVom(_eingangTypen).first : null,
+              extra: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                ?_fakten(k),
+                ?_fotoLeiste(context, k, _eingangTypen, 'Fotos vom Eingang'),
+              ]),
               onFoto: () => _fotoMenue(context, k, 'ein'),
             ),
           ]),
@@ -146,27 +150,77 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  Widget _stationen(BuildContext context, List<Foto> st) => Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Column(children: [
-          for (final (i, f) in st.indexed)
-            InkWell(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: st, start: i))),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.file(store.fotoDatei(f), width: 84, height: 64, fit: BoxFit.cover, cacheWidth: 252,
-                        errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 64)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text('${i + 1}. ${f.notiz.isNotEmpty ? f.notiz : 'Fotostelle'}', style: const TextStyle(fontSize: 15))),
-                ]),
-              ),
-            ),
-        ]),
+  static const _eingangTypen = ['Eingang', 'Klingel', 'Hausansicht'];
+
+  Widget _ordnenKnopf(BuildContext context, Klient k, List<String> typen, String titel) => TextButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotosOrdnenScreen(klientId: k.id, typen: typen, titel: titel))),
+        icon: const Icon(Icons.swap_vert, size: 18),
+        label: const Text('Reihenfolge / bearbeiten'),
       );
+
+  /// Ab zwei Fotos: kleine Vorschauen mit Nummer, antippen zeigt groß.
+  Widget? _fotoLeiste(BuildContext context, Klient k, List<String> typen, String titel) {
+    final l = k.fotosVom(typen).toList();
+    if (l.length < 2) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          height: 90,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: l.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => GestureDetector(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: l, start: i))),
+              child: Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(store.fotoDatei(l[i]), width: 120, height: 90, fit: BoxFit.cover, cacheWidth: 360,
+                      errorBuilder: (_, _, _) => const SizedBox(width: 120, height: 90)),
+                ),
+                Positioned(
+                  left: 4,
+                  top: 4,
+                  child: CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800))),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        _ordnenKnopf(context, k, typen, titel),
+      ]),
+    );
+  }
+
+  /// Alle Weg-Fotos in Reihenfolge, mit Hinweis.
+  Widget? _wegFotos(BuildContext context, Klient k) {
+    final st = k.fotosVom(['Weg']).toList();
+    if (st.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, f) in st.indexed)
+          InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: st, start: i))),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(store.fotoDatei(f), width: 84, height: 64, fit: BoxFit.cover, cacheWidth: 252,
+                      errorBuilder: (_, _, _) => const SizedBox(width: 84, height: 64)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text('${i + 1}. ${f.notiz.isNotEmpty ? f.notiz : 'Foto vom Weg'}', style: const TextStyle(fontSize: 15))),
+                if (f.istStation) const Icon(Icons.place, size: 18, color: orange),
+              ]),
+            ),
+          ),
+        if (st.length >= 2 || st.any((f) => f.notiz.isEmpty)) _ordnenKnopf(context, k, const ['Weg'], 'Fotos vom Weg'),
+      ]),
+    );
+  }
 
   Widget? _fakten(Klient k) {
     final f = [('Klingel', k.klingel), ('Etage', k.etage), ('Aufzug', k.aufzug)].where((e) => e.$2.isNotEmpty).toList();
@@ -207,13 +261,14 @@ class _DetailScreenState extends State<DetailScreen> {
             ListTile(
               leading: Icon(icon),
               title: Text(text),
-              subtitle: const Text('Jetzt fotografieren'),
+              subtitle: const Text('Jetzt fotografieren – auch mehrere nacheinander'),
               onTap: () => Navigator.pop(ctx, (typ, ImageSource.camera)),
             ),
           ],
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
-            title: Text('${arten.first.$2} aus der Galerie'),
+            title: Text('${arten.first.$2.replaceAll(' (mit Hinweis)', '')} aus der Galerie'),
+            subtitle: const Text('Mehrere auf einmal möglich'),
             onTap: () => Navigator.pop(ctx, (arten.first.$1, ImageSource.gallery)),
           ),
           ListTile(
@@ -230,48 +285,80 @@ class _DetailScreenState extends State<DetailScreen> {
     );
     if (wahl == null || !context.mounted) return;
     final (typ, quelle) = wahl;
-    final x = await ImagePicker().pickImage(source: quelle, maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
-    if (x == null || !context.mounted) return;
-
-    var notiz = '';
-    LatLng? punkt;
-    if (typ == 'Weg') {
-      final c = TextEditingController();
-      final n = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Hinweis zum Foto'),
-          content: TextField(
-            controller: c,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'z. B. Hier links durch das Tor'),
+    var anzahl = 0;
+    var stellen = 0;
+    if (quelle == ImageSource.gallery) {
+      // Galerie: mehrere auf einmal; Hinweise lassen sich danach unter „Reihenfolge / bearbeiten“ ergänzen
+      final bilder = await ImagePicker().pickMultiImage(maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+      if (bilder.isEmpty) return;
+      final neu = (store.finde(k.id) ?? k).kopie();
+      for (final b in bilder) {
+        neu.fotoEinfuegen(await store.fotoUebernehmen(b.path, typ));
+      }
+      await store.speichern(neu);
+      anzahl = bilder.length;
+    } else {
+      // Kamera: so viele Fotos nacheinander, wie man möchte
+      while (context.mounted) {
+        final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1800, maxHeight: 1800, imageQuality: 80);
+        if (x == null || !context.mounted) break;
+        var notiz = '';
+        LatLng? punkt;
+        if (typ == 'Weg') {
+          notiz = await _hinweisFragen(context, anzahl + 1) ?? '';
+          // Vor Ort aufgenommen? Dann wird das Foto eine Fotostelle auf dem Weg.
+          try {
+            final h = await hierStehe().timeout(const Duration(seconds: 8));
+            final nah = [?k.park, ?k.ein, ...k.pfad].any((p) => meter(p, h.punkt) < 40);
+            if (nah && h.genauigkeit < 30) punkt = h.punkt;
+          } catch (_) {}
+        }
+        final f = await store.fotoUebernehmen(x.path, typ, punkt: punkt);
+        f.notiz = notiz;
+        final neu = (store.finde(k.id) ?? k).kopie()..fotoEinfuegen(f);
+        await store.speichern(neu);
+        anzahl++;
+        if (punkt != null) stellen++;
+        if (!context.mounted) break;
+        final weiter = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('$anzahl ${anzahl == 1 ? 'Foto' : 'Fotos'} gespeichert'),
+            content: Text(typ == 'Weg' ? 'Noch ein Foto vom Weg machen? Am besten der Reihe nach, wie man geht.' : 'Noch ein Foto machen?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Fertig')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Noch ein Foto')),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Ohne Hinweis')),
-            TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Übernehmen')),
-          ],
-        ),
-      );
-      notiz = n ?? '';
-      // Vor Ort aufgenommen? Dann wird das Foto eine Fotostelle auf dem Weg.
-      if (quelle == ImageSource.camera) {
-        try {
-          final h = await hierStehe().timeout(const Duration(seconds: 8));
-          final nah = [?k.park, ?k.ein, ...k.pfad].any((p) => meter(p, h.punkt) < 40);
-          if (nah && h.genauigkeit < 30) punkt = h.punkt;
-        } catch (_) {}
+        );
+        if (weiter != true) break;
       }
     }
-    final f = await store.fotoUebernehmen(x.path, typ, punkt: punkt);
-    f.notiz = notiz;
-    final neu = (store.finde(k.id) ?? k).kopie()..fotos.add(f);
-    await store.speichern(neu);
-    if (context.mounted) {
+    if (anzahl > 0 && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(punkt != null ? 'Fotostelle auf dem Weg gespeichert.' : 'Foto gespeichert.'),
+        content: Text('$anzahl ${anzahl == 1 ? 'Foto' : 'Fotos'} gespeichert${stellen > 0 ? ', davon $stellen als Fotostelle auf dem Weg' : ''}.'),
       ));
     }
+  }
+
+  Future<String?> _hinweisFragen(BuildContext context, int nr) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hinweis zu Foto $nr'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'z. B. Hier links durch das Tor'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Ohne Hinweis')),
+          TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Übernehmen')),
+        ],
+      ),
+    );
   }
 
   Future<void> _entfernen(BuildContext context, Klient k) async {

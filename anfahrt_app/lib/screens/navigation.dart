@@ -297,7 +297,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
     if (k.pfad.length >= 2) {
       // Selbst aufgezeichneten Weg nachgehen
       final r = ausPfad(k.pfad);
-      final st = [for (final f in k.stationen) (foto: f, bei: aufRoute(r, f.punkt!, 0).entlang)]..sort((a, b) => a.bei.compareTo(b.bei));
+      // Reihenfolge wie vom Nutzer festgelegt (Fotos ordnen), nicht nach Lage sortieren
+      final st = [for (final f in k.stationen) (foto: f, bei: aufRoute(r, f.punkt!, 0).entlang)];
       setState(() {
         route = r;
         idx = 0;
