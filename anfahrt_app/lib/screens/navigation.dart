@@ -52,6 +52,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
   bool stumm = false;
   String? fehler;
   bool codeSichtbar = false;
+  bool zielFotoZu = false; // Ziel-Foto weggetippt
   // Fotostellen auf dem aufgezeichneten Weg, mit Position entlang des Wegs
   List<({Foto foto, double bei})> stationen = [];
   int stationGezeigt = -1;
@@ -403,6 +404,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             padding: const EdgeInsets.all(10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _oben(),
+              _zielFoto(),
             ]),
           ),
         ),
@@ -518,6 +520,67 @@ class _NavigationScreenState extends State<NavigationScreen> {
     );
   }
 
+  /// Kurz vor der Ankunft (unter 400 m): kleines Foto vom Ziel oben rechts auf
+  /// der Karte – vom Parkplatz, sonst vom Eingang bzw. Haus.
+  Widget _zielFoto() {
+    final r = route;
+    Foto? f;
+    String titel = '';
+    if (phase == Phase.auto && r != null && !zielFotoZu && r.kum.last - entlang < 400) {
+      if (zielIstParkplatz) {
+        f = k.fotoVom('Parkplatz');
+        titel = 'Parkplatz';
+      } else {
+        f = k.fotoVom('Eingang') ?? k.fotoVom('Hausansicht');
+        titel = f?.typ ?? '';
+      }
+    }
+    final foto = f;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 400),
+      child: foto == null
+          ? const SizedBox.shrink()
+          : Align(
+              key: ValueKey(foto.datei),
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: k.fotosVom([foto.typ]).toList()))),
+                    child: Stack(children: [
+                      Image.file(store.fotoDatei(foto), width: 170, height: 120, fit: BoxFit.cover, cacheWidth: 510,
+                          errorBuilder: (_, _, _) => const SizedBox(width: 170, height: 120)),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(8, 10, 8, 5),
+                          decoration: const BoxDecoration(
+                              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])),
+                          child: Text(titel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                        ),
+                      ),
+                      Positioned(
+                        right: 2,
+                        top: 2,
+                        child: GestureDetector(
+                          onTap: () => setState(() => zielFotoZu = true),
+                          child: const CircleAvatar(radius: 13, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 16, color: Colors.white)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
   Widget _unten() {
     final cs = Theme.of(context).colorScheme;
     final steuerung = Row(children: [
@@ -564,7 +627,6 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final zeigeTuer = phase == Phase.fuss || phase == Phase.da;
     final rt = route;
     final nahe = rt != null && rt.kum.last - entlang < 500;
-    final parkFoto = k.fotoVom('Parkplatz');
     final fotos = k.fotosVom(phase == Phase.fuss ? ['Weg', 'Eingang', 'Hausansicht', 'Klingel'] : ['Eingang', 'Klingel', 'Hausansicht', 'Weg']).toList();
 
     return Material(
@@ -624,24 +686,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
                 ),
               const SizedBox(height: 8),
             ],
-            if (phase == Phase.auto && zielIstParkplatz && (k.parkNote.isNotEmpty || (nahe && parkFoto != null)))
+            if (phase == Phase.auto && zielIstParkplatz && nahe && k.parkNote.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Row(children: [
-                  if (nahe && parkFoto != null)
-                    GestureDetector(
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: [parkFoto]))),
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 10),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.file(store.fotoDatei(parkFoto), width: 110, height: 82, fit: BoxFit.cover, cacheWidth: 330),
-                        ),
-                      ),
-                    )
-                  else
-                    const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.local_parking, color: blau)),
-                  Expanded(child: Text(k.parkNote.isNotEmpty ? k.parkNote : 'So sieht der Parkplatz aus', maxLines: 3, overflow: TextOverflow.ellipsis)),
+                  const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.local_parking, color: blau)),
+                  Expanded(child: Text(k.parkNote, maxLines: 3, overflow: TextOverflow.ellipsis)),
                 ]),
               ),
             if (widget.inTour && (phase == Phase.fuss || phase == Phase.da))
