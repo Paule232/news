@@ -31,7 +31,8 @@ class NavigationScreen extends StatefulWidget {
 }
 
 class _NavigationScreenState extends State<NavigationScreen> {
-  Klient get k => widget.klient;
+  // Immer den aktuellen Stand aus dem Speicher nehmen (z. B. Fotos, die nachträglich dazukamen).
+  Klient get k => store.finde(widget.klient.id) ?? widget.klient;
   final tts = FlutterTts();
   StreamSubscription<Position>? _sub;
 
@@ -526,13 +527,20 @@ class _NavigationScreenState extends State<NavigationScreen> {
     final r = route;
     Foto? f;
     String titel = '';
-    if (phase == Phase.auto && r != null && !zielFotoZu && r.kum.last - entlang < 400) {
-      if (zielIstParkplatz) {
-        f = k.fotoVom('Parkplatz');
+    final p = pos;
+    if (!zielFotoZu && p != null) {
+      final park = k.fotoVom('Parkplatz');
+      final parkPunkt = k.park ?? (zielIstParkplatz ? ziel : null);
+      // Noch zu fahren: Luftlinie zum Ziel oder Rest der Route – was zuerst unter 400 m fällt
+      final rest = math.min(ziel == null ? double.infinity : meter(p, ziel!), r == null ? double.infinity : r.kum.last - entlang);
+      if (phase == Phase.auto && rest < 400) {
+        // Parkplatz-Foto hat Vorrang; sonst Eingang/Haus
+        f = park ?? k.fotoVom('Eingang') ?? k.fotoVom('Hausansicht');
+        titel = f == null ? '' : (f.typ == 'Parkplatz' ? 'Parkplatz' : f.typ);
+      } else if (phase != Phase.auto && park != null && parkPunkt != null && meter(p, parkPunkt) < 60) {
+        // Gerade am Parkplatz angekommen: Foto noch kurz stehen lassen
+        f = park;
         titel = 'Parkplatz';
-      } else {
-        f = k.fotoVom('Eingang') ?? k.fotoVom('Hausansicht');
-        titel = f?.typ ?? '';
       }
     }
     final foto = f;
@@ -592,6 +600,14 @@ class _NavigationScreenState extends State<NavigationScreen> {
         },
         icon: Icon(stumm ? Icons.volume_off : Icons.volume_up),
       ),
+      if (k.fotoVom('Parkplatz') != null) ...[
+        const SizedBox(width: 6),
+        IconButton.filledTonal(
+          tooltip: 'Foto vom Parkplatz',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FotoGross(fotos: k.fotosVom(['Parkplatz']).toList()))),
+          icon: const Icon(Icons.local_parking),
+        ),
+      ],
       const SizedBox(width: 6),
       IconButton.filledTonal(
         tooltip: art == KartenArt.satellit ? 'Straßenkarte' : 'Satellit',
